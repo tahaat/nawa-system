@@ -1,0 +1,50 @@
+// اختبار تكامل يدوي: البوابة (nawa-hr على 8787) ↔ نسيج (8799)، كلاهما wrangler dev --local.
+// البوابة: --var NASEEJ_URL:http://localhost:8799 ، ونسيج: --var PORTAL_URL:http://localhost:8787 ، وجلسة مسؤول البوابة في HR_TOKEN.
+const P = process.env.P || 'http://localhost:8787', N = process.env.N || 'http://localhost:8799', HR = `__Host-nawa=${process.env.HR_TOKEN}`;
+let bad = 0; const ok = (c, m) => { console.log(c ? 'ok  ' : 'FAIL', m); if (!c) bad++; };
+const hr = async (method, path, body) => { const r = await fetch(P + path, { method, headers: { cookie: HR, 'content-type': 'application/json', origin: P }, body: body ? JSON.stringify(body) : undefined }); return { s: r.status, j: await r.json().catch(() => null) }; };
+const ns = async (method, path, cookie, body, origin = N) => { const r = await fetch(N + path, { method, redirect: 'manual', headers: { ...(cookie ? { cookie } : {}), 'content-type': 'application/json', ...(origin ? { origin } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { s: r.status, j: await r.json().catch(() => null), h: r.headers }; };
+const enter = async () => { const g = await hr('GET', '/api/naseej/go'); const r = await fetch(g.j.url, { redirect: 'manual' }); return { g, r, cookie: (r.headers.get('set-cookie') || '').split(';')[0] }; };
+
+ok((await hr('PUT', '/api/naseej/access', { email: 't@nawaculture.org', role: 'admin', assignments: [] })).s === 200, 'البوابة: منح مدير نسيج');
+ok((await hr('PUT', '/api/naseej/access', { email: 's@nawaculture.org', role: 'facilitator', assignments: [{ project: 7, center: 2 }] })).s === 200, 'البوابة: منح منشطة بتكليف');
+const { g, r, cookie } = await enter();
+ok(g.s === 200 && g.j.url.startsWith(N + '/sso?t='), 'التذكرة تشير إلى نسيج');
+ok(r.status === 302 && r.headers.get('location') === '/' && /^__Host-naseej=[a-f0-9]{64}$/.test(cookie), 'الدخول: 302 + كوكي جلسة');
+ok(/HttpOnly/.test(r.headers.get('set-cookie')) && /Secure/.test(r.headers.get('set-cookie')) && /SameSite=Lax/.test(r.headers.get('set-cookie')), 'الكوكي HttpOnly/Secure/SameSite');
+ok((await fetch(g.j.url, { redirect: 'manual' })).status === 401, 'التذكرة لا تُستعمل مرتين');
+const t = new URL(g.j.url).searchParams.get('t'); const forged = t.slice(0, -4) + (t.endsWith('AAAA') ? 'BBBB' : 'AAAA');
+ok((await fetch(`${N}/sso?t=${forged}`, { redirect: 'manual' })).status === 401, 'تذكرة معدّلة تُرفض');
+const me = await ns('GET', '/api/me', cookie);
+ok(me.s === 200 && me.j.role === 'admin' && me.j.managed === true && me.j.portal === P && me.j.label === 'طه' && me.j.title === 'أخصائي تكنولوجيا المعلومات', 'نسيج يعرف الداخل: الاسم والمسمى والدور من البوابة');
+ok((await ns('POST', '/api/portal/sync', cookie, {}, null)).s === 403, 'كتابة بلا Origin تُرفض (CSRF)');
+const s1 = await ns('POST', '/api/portal/sync', cookie, {});
+ok(s1.s === 200 && s1.j.ok && s1.j.people === 2, 'مزامنة الدليل: شخصان');
+const pull = await ns('GET', '/api/pull?since=0', cookie);
+const centers = pull.j.records.filter((x) => x.coll === 'centers').map((x) => `${x.id}:${x.data.name}:${x.data.kind}`);
+ok(centers.includes('pc1:مركز الإدارة والتدريب:center') && centers.includes('pc2:نقطة تعليمية يافا:point'), 'المراكز وصلت من البوابة كسجلات تُزامَن للأجهزة');
+let users = (await ns('GET', '/api/users', cookie)).j.users; let s = users.find((u) => u.name === 's@nawaculture.org');
+ok(s && s.role === 'facilitator' && s.assignments[0].project === 'pp7' && s.assignments[0].center === 'pc2', 'تكليف المنشطة بمعرّفات البوابة قبل ربط المشروع');
+// ربط مشروع نسيج بمشروع البوابة 7 ثم المزامنة: التكليف يُترجم، والاسم والممول من البوابة
+ok((await ns('POST', '/api/push', cookie, { changes: [{ coll: 'projects', id: 'gizA', data: { id: 'gizA', name: 'اسم قديم', donor: '', portalId: 7, activities: [] }, ts: Date.now(), baseSeq: 0 }] })).s === 200, 'ربط مشروع بمشروع البوابة');
+const s2 = await ns('POST', '/api/portal/sync', cookie, {});
+ok(s2.j.ok && s2.j.records >= 1, 'المزامنة حدّثت المشروع المربوط');
+users = (await ns('GET', '/api/users', cookie)).j.users; s = users.find((u) => u.name === 's@nawaculture.org');
+ok(s.assignments[0].project === 'gizA', 'التكليف صار على مشروع نسيج المربوط');
+const proj = (await ns('GET', '/api/pull?since=0', cookie)).j.records.find((x) => x.coll === 'projects' && x.id === 'gizA');
+ok(proj.data.name === 'أصوات النجاة' && proj.data.donor === 'GIZ', 'اسم المشروع وممولّه من سجل البوابة');
+ok((await ns('GET', '/api/portal/projects', cookie)).j.projects.some((p) => p.id === 'pp7'), 'قائمة مشاريع البوابة متاحة لشاشة الربط');
+const add = await ns('POST', '/api/users', cookie, { email: 'x@nawaculture.org', role: 'meal' });
+ok(add.s === 409 && add.j.error === 'managed', 'إضافة مستخدم محلياً ممنوعة: تُدار من البوابة');
+ok((await hr('PUT', '/api/naseej/access', { email: 's@nawaculture.org', role: null })).s === 200, 'البوابة: سحب وصول المنشطة');
+const s3 = await ns('POST', '/api/portal/sync', cookie, {});
+users = (await ns('GET', '/api/users', cookie)).j.users;
+ok(s3.j.deactivated === 1 && users.find((u) => u.name === 's@nawaculture.org').active === 0, 'من سُحب وصوله يُعطَّل في نسيج');
+const home = await fetch(N + '/', { redirect: 'manual' });
+ok(home.status === 302 && home.headers.get('location') === `${P}/#/naseej`, 'فتح نسيج بلا جلسة يحوّل إلى البوابة');
+ok((await fetch(N + '/', { redirect: 'manual', headers: { cookie } })).status === 200, 'وبجلسة يفتح');
+ok((await ns('GET', '/api/me')).s === 401, 'API بلا جلسة: 401');
+const out = await ns('POST', '/api/logout', cookie, {});
+ok(out.s === 200 && /Max-Age=0/.test(out.h.get('set-cookie')) && out.j.portal === `${P}/#/portal`, 'الخروج يمسح الكوكي ويعيد إلى البوابة');
+ok((await ns('GET', '/api/me', cookie)).s === 401, 'الجلسة لم تعد صالحة بعد الخروج');
+console.log(bad ? 'FAILED ' + bad : 'OK'); process.exit(bad ? 1 : 0);

@@ -36,6 +36,12 @@ export async function vUsers() {
     <div class="row"><span class="small">إخفاء من بيانات المستفيد (الجنس والعمر وكون المستفيد من ذوي الإعاقة لا تُخفى لأن الحسابات تعتمد عليها):</span>${['phone', 'disabilityType'].map((f) => `<label style="flex-direction:row;align-items:center;color:inherit"><input type="checkbox" data-polh="${r}|${f}" ${(p.hidden?.beneficiaries || []).includes(f) ? 'checked' : ''}> ${{ phone: 'الهاتف', disabilityType: 'نوع الإعاقة' }[f]}</label>`).join('')}</div>`; }).join('')}
   <div class="row" style="margin-top:12px"><button data-act="polSave">حفظ الصلاحيات</button></div><p id="pmsg"></p></div>`;
   window.__pol = pol; window.__users = us;
+  if (C.me()?.managed) { // المستخدمون والأدوار والتكليفات من البوابة: هنا للعرض فقط
+    v.querySelectorAll('[data-act=uEdit],[data-act=uToggle],[data-act=uReset]').forEach((b) => b.remove());
+    [...v.querySelectorAll('.card')].filter((c) => /إضافة مستخدم|^تكليفات «/.test(c.querySelector('h3')?.textContent || '')).forEach((c) => c.remove());
+    const P = C.me().portal, at = st.dirAt ? new Date(st.dirAt).toLocaleString('ar') : null;
+    v.insertAdjacentHTML('afterbegin', `<div class="card"><h2>الدخول والأدوار من «بوابة النوى الرقمية»</h2><p>من يدخل نسيج ودوره وتكليفاته (المشروع والمركز والفترة) يُضبط في البوابة من «صلاحيات نسيج». الاسم والمسمى والمركز تأتي من سجل الموظف هناك، ومن تُنهى خدمته أو يُسحب وصوله يُعطَّل هنا تلقائيًا (كل ساعة).</p><div class="row"><a class="btn" href="${esc(P)}/#/naseej-access" target="_blank" rel="noopener">فتح صلاحيات نسيج في البوابة</a><button class="sec" data-act="dirSync">مزامنة من البوابة الآن</button>${at ? `<span class="small">آخر مزامنة: ${esc(at)}</span>` : ''}</div></div>`);
+  }
 }
 
 export function wireUsers() {
@@ -54,6 +60,7 @@ export const usersActions = () => ({
   async uAdd() { const name = $('#un').value.trim(); if (!name) return C.toast('الاسم مطلوب'); try { const r = await C.capi('/api/users', 'POST', { name, role: $('#ur').value, label: $('#unl')?.value.trim() || undefined, title: $('#unt')?.value.trim() || undefined }); st.au = name; st.rows = []; await vUsers(); if (r.password) showPw(name, r.password); else C.toast('أُضيف المستخدم — يدخل ببريده عبر بوابة Cloudflare Access'); } catch (e) { C.toast(/409/.test(e.message) ? 'الاسم مستعمل' : e.message); } },
   async uToggle(t) { await C.capi('/api/users/disable', 'POST', { name: t.dataset.n, active: t.dataset.a === '1' }); vUsers(); },
   async uReset(t) { if (!(await C.ask(`إنشاء كلمة مرور جديدة لـ «${t.dataset.n}»؟ سيُخرَج من كل أجهزته.`))) return; const r = await C.capi('/api/users', 'PUT', { name: t.dataset.n, resetPassword: true }); showPw(t.dataset.n, r.password); },
+  async dirSync() { try { const r = await C.capi('/api/portal/sync', 'POST', {}); st.dirAt = r.at; C.toast(`تمت المزامنة: ${r.people} مستخدمًا${r.deactivated ? `، عُطّل ${r.deactivated}` : ''}`); C.doSync?.(); await vUsers(); } catch (e) { C.toast('تعذّرت المزامنة: ' + e.message); } },
   uEdit(t) { st.au = t.dataset.n; st.rows = JSON.parse(JSON.stringify((window.__users || []).find((u) => u.name === st.au)?.assignments || [])); vUsers(); },
   asAdd() { st.rows.push({ project: C.db.projects[0]?.id || '', center: '', from: '', to: '' }); $('#asedit').innerHTML = asTable(); },
   asDel(t) { st.rows.splice(+t.dataset.i, 1); $('#asedit').innerHTML = asTable(); },

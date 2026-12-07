@@ -214,7 +214,7 @@ function vProjects() {
   const iv = p.interventions.map((i) => [i.id, `${i.result} — ${i.name}`]);
   view().innerHTML = `
   <div class="card row"><button data-act="newProject">+ مشروع جديد</button><button class="sec" data-act="demo">مشروع تجريبي</button><button class="sec" data-act="demoGiz">مشروع GIZ النموذجي</button>${hasDemo() ? '<button class="x" data-act="purgeDemo">مسح بيانات المحاكاة كلها</button>' : ''}<button class="sec" data-act="delProject">حذف هذا المشروع</button></div>
-  <div class="card"><h2>بيانات المشروع</h2><div class="row">
+  <div class="card"><h2>بيانات المشروع</h2>${portalLink(p)}<div class="row">
     <label>الاسم بالإنجليزية (اختياري)<input data-bind="p|nameEn" dir="ltr" value="${esc(p.nameEn || '')}" placeholder="Project name in English"></label><label>الاسم<input data-bind="p|name" value="${esc(p.name)}" style="width:280px"></label>
     <label>الممول<input data-bind="p|donor" value="${esc(p.donor)}"></label>
     <label>البداية<input type="date" data-bind="p|start" value="${p.start}" data-re="1"></label>
@@ -258,11 +258,22 @@ function vProjects() {
 const planMonths = (a, k) => { const m = a.planMonths || [0, 11]; const o = (v) => Array.from({ length: 12 }, (_, i) => `<option value="${i}" ${i === v ? 'selected' : ''}>${i + 1}</option>`).join(''); return `<select class="pm" data-i="${k}" data-w="0">${o(m[0])}</select> – <select class="pm" data-i="${k}" data-w="1">${o(m[1])}</select>`; };
 document.addEventListener('change', (e) => { if (e.target.classList?.contains('pm')) { const a = project().activities[+e.target.dataset.i]; a.planMonths = a.planMonths || [0, 11]; a.planMonths[+e.target.dataset.w] = +e.target.value; save(); } });
 
+document.addEventListener('change', (e) => { if (e.target.id !== 'plink') return; const p = project(); if (!p) return; const v = e.target.value; if (!v) { delete p.portalId; save(); rerender(); return; } const x = (portalProjects || []).find((y) => String(y.portalId) === v); if (!x) return; Object.assign(p, { portalId: x.portalId, name: x.name || p.name, nameEn: x.nameEn || p.nameEn, donor: x.donor || p.donor, ...(x.start ? { start: x.start } : {}), ...(x.end ? { end: x.end } : {}) }); save(); rerender(); toast('رُبط المشروع بالبوابة — تصل التكليفات بعد المزامنة التالية'); });
 document.addEventListener('change', (e) => { const id = e.target.dataset?.cen; if (id) { const c = db.centers.find((x) => x.id === id); if (c) { c.en = e.target.value.trim(); if (!c.en) delete c.en; save(); } } });
 // ======================= المراكز =======================
+// ربط مشروع نسيج بمشروع «سجل المشاريع» في البوابة: الاسم والممول والمدة تأتي من هناك، وتكليفات الموظفين على مشروع البوابة تصير على هذا المشروع
+let portalProjects = null;
+function portalLink(p) {
+  if (!me()?.managed) return '';
+  if (!portalProjects) { portalProjects = []; capi('/api/portal/projects').then((r) => { portalProjects = r.projects || []; if (route === 'projects') rerender(); }).catch(() => {}); }
+  const used = new Set(db.projects.filter((x) => x.id !== p.id && x.portalId != null).map((x) => x.portalId)), cur = portalProjects.find((x) => x.portalId === p.portalId);
+  return `<div class="row"><label>مشروع البوابة (سجل المشاريع)<select id="plink">${['<option value="">— غير مربوط —</option>', ...portalProjects.filter((x) => !used.has(x.portalId)).map((x) => `<option value="${x.portalId}" ${x.portalId === p.portalId ? 'selected' : ''}>${esc(x.name)}${x.donor ? ' — ' + esc(x.donor) : ''}</option>`)].join('')}</select></label>${p.portalId != null ? `<span class="small">${cur ? 'مربوط: الاسم والممول والمدة تُحدَّث من البوابة تلقائيًا.' : 'مربوط بمشروع لم يعد ظاهرًا في سجل البوابة.'}</span>` : '<span class="small">اربطه كي يأخذ اسمه وممولّه ومدته من البوابة، وتصله تكليفات الموظفين المضبوطة هناك.</span>'}</div>`;
+}
+
 function vCenters() {
-  view().innerHTML = `<div class="card"><div class="row"><label>اسم المركز<input id="cn"></label><button data-act="addCenter">+ إضافة</button></div>
-  <table><tr><th>المركز</th><th>English</th><th>جلسات</th><th></th></tr>${db.centers.map((c) => `<tr><td>${esc(c.name)}</td><td><input data-cen="${c.id}" dir="ltr" value="${esc(c.en || '')}" placeholder="English name"></td><td>${db.sessions.filter((s) => s.centerId === c.id).length}</td><td><button class="x" data-act="delCenter" data-id="${c.id}">حذف</button></td></tr>`).join('')}</table></div>`;
+  const M = !!me()?.managed, P = me()?.portal; // المراكز والنقاط من البوابة: للعرض هنا وتُعدَّل هناك
+  view().innerHTML = `<div class="card">${M ? `<p class="small">المراكز والنقاط التعليمية تأتي من «بوابة النوى الرقمية» وتُضاف وتُعدَّل هناك (المراكز والنقاط التعليمية)، فتبقى قائمة واحدة لكل الأنظمة.${P ? ` <a href="${esc(P)}/#/center-locations" target="_blank" rel="noopener">فتحها في البوابة</a>` : ''}</p>` : `<div class="row"><label>اسم المركز<input id="cn"></label><button data-act="addCenter">+ إضافة</button></div>`}
+  <table><tr><th>المركز</th><th>English</th><th>جلسات</th><th></th></tr>${db.centers.map((c) => { const fp = c.fromPortal; return `<tr><td>${esc(c.name)}${c.kind === 'point' ? ' <span class="badge">نقطة تعليمية</span>' : ''}${fp && c.active === 0 ? ' <span class="badge b-warn">موقوف</span>' : ''}${M && !fp ? ' <span class="badge b-warn">غير مرتبط بالبوابة</span>' : ''}</td><td>${fp ? `<span dir="ltr">${esc(c.en || c.nameEn || '')}</span>` : `<input data-cen="${c.id}" dir="ltr" value="${esc(c.en || '')}" placeholder="English name">`}</td><td>${db.sessions.filter((s) => s.centerId === c.id).length}</td><td>${fp ? '<span class="small">من البوابة</span>' : `<button class="x" data-act="delCenter" data-id="${c.id}">حذف</button>`}</td></tr>`; }).join('')}</table></div>`;
 }
 
 // ======================= المستفيدون =======================
@@ -370,7 +381,7 @@ function vSurveys() {
   <div class="card"><h2>ملخص الردود</h2><table><tr><th>النموذج</th><th>المرحلة</th><th>عدد</th><th>متوسط الدرجة %</th></tr>${allForms(p).flatMap((t) => ['baseline', 'endline', 'followup', undefined].map((r) => [t, r])).map(([t, r]) => { const rs = cnt(t.id).filter((x) => (r ? x.round === r : false)); if (!rs.length) return ''; const sc = rs.filter((x) => x.score != null && x.max); return `<tr><td>${esc(t.ar)}</td><td>${r}</td><td>${rs.length}</td><td>${sc.length ? Math.round((100 * sc.reduce((a, x) => a + x.score / x.max, 0)) / sc.length) + '%' : '—'}</td></tr>`; }).join('')}</table></div>`;
 }
 // ======================= المستخدمون والصلاحيات =======================
-const capi = async (path, method = 'GET', body) => { const hd = { 'content-type': 'application/json' }; if (!sync.cfg.access) hd.authorization = 'Bearer ' + sync.cfg.token; const r = await fetch(sync.cfg.url.replace(/\/$/, '') + path, { method, headers: hd, credentials: 'same-origin', body: body ? JSON.stringify(body) : undefined }); if (!r.ok) throw new Error('رفض الخادم ' + r.status); return r.json(); };
+const capi = async (path, method = 'GET', body) => { const hd = { 'content-type': 'application/json' }; if (!sync.cfg.access) hd.authorization = 'Bearer ' + sync.cfg.token; const r = await fetch(sync.cfg.url.replace(/\/$/, '') + path, { method, headers: hd, credentials: 'same-origin', body: body ? JSON.stringify(body) : undefined }); if (!r.ok) { const j = await r.json().catch(() => null); if (r.status === 401 && sync.cfg.access && j?.portal) location.href = j.portal; throw Object.assign(new Error(j?.error === 'managed' ? 'المستخدمون يُدارون من البوابة' : 'رفض الخادم ' + r.status), { status: r.status }); } return r.json(); };
 // ======================= السحابة =======================
 let syncing = false, syncMsg = '';
 const engine = () => createSync({ db, meta: sync.meta, cfg: sync.cfg });
@@ -517,7 +528,7 @@ const actions = {
   delAct(t) { const p = project(), a = p.activities[+t.dataset.i]; if (db.sessions.some((s) => s.activityId === a.id)) return toast('للنشاط جلسات مسجّلة'); p.activities.splice(+t.dataset.i, 1); p.outputIndicators.forEach((o) => (o.activityIds = o.activityIds.filter((x) => x !== a.id))); save(); rerender(); },
   addOut() { project().outputIndicators.push({ id: uid('o'), output: 'output 1', name: 'مؤشر جديد', activityIds: [], measure: 'unique' }); save(); rerender(); },
   delOut(t) { project().outputIndicators.splice(+t.dataset.i, 1); save(); rerender(); },
-  addCenter() { const v = $('#cn').value.trim(); if (!v) return; db.centers.push({ id: uid('c'), name: v }); save(); rerender(); },
+  addCenter() { if (me()?.managed) return toast('المراكز تُضاف من البوابة'); const v = $('#cn')?.value.trim(); if (!v) return; db.centers.push({ id: uid('c'), name: v }); save(); rerender(); },
   delCenter(t) { if (db.sessions.some((s) => s.centerId === t.dataset.id)) return toast('للمركز جلسات مسجّلة'); db.centers = db.centers.filter((c) => c.id !== t.dataset.id); save(); rerender(); },
   async quickBnf() { const n = await askText('الاسم الرباعي؟'); if (!n) return; const age = await askText('العمر؟'); const sx = await ask('هل هو ذكر؟ (إلغاء = أنثى)') ? 'M' : 'F'; const b = { id: uid('b'), name: n.trim(), sex: sx, age: +age || null, disability: await ask('هل لديه إعاقة؟'), disabilityType: '' }; db.beneficiaries.push(b); sess.att.add(b.id); save(); sess.rd?.(); vSessions(); },
   mode(t) { sess.rd?.(); sess.mode = t.dataset.m; vSessions(); },

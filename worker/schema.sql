@@ -8,3 +8,7 @@ CREATE TABLE IF NOT EXISTS audit(at INTEGER, user TEXT, action TEXT, detail TEXT
 CREATE INDEX IF NOT EXISTS aud_at ON audit(at);
 INSERT OR IGNORE INTO meta VALUES('seq',0);
 CREATE TABLE IF NOT EXISTS usage(day TEXT PRIMARY KEY, req INTEGER DEFAULT 0);
+-- الربط بالبوابة: مفاتيح وإعدادات صغيرة، وجلسات الدخول (بصمة الرمز لا الرمز)، ومعرّفات التذاكر المستعملة (منع إعادة الاستعمال)
+CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, email TEXT, exp INTEGER);
+CREATE TABLE IF NOT EXISTS sso_jti(jti TEXT PRIMARY KEY, exp INTEGER);

@@ -1,6 +1,7 @@
-// Worker «نَسيج»: المزامنة والصلاحيات على D1 خلف Cloudflare Access.
-// الهوية تأتي من رمز Access (JWT) الموقَّع؛ لا كلمات مرور ولا رموز جلسات عندنا.
+// Worker «نَسيج»: المزامنة والصلاحيات على D1.
+// الهوية من «بوابة النوى الرقمية» (PORTAL_URL): تذكرة دخول موقّعة ← جلسة كوكي هنا. ورمز Cloudflare Access مقبول ما دام Access أمام النظام (مرحلة انتقالية).
 import { plan as restorePlan } from '../core/restore.js';
+import { portalOn, sessionEmail, handleSso, handleLogout, ssoKey, syncDirectory, PORTAL } from './portal.js';
 import { COLLS, DEFAULT_POLICY, projectOf, centerOf, activeAssign, userCenters, userProjects, inScope, stripHidden } from '../core/server-policy.js';
 
 const json = (obj, code = 200, h = {}) => new Response(JSON.stringify(obj), { status: code, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...h } });
@@ -107,9 +108,13 @@ async function usage(env) {
 
 async function api(req, env, url) {
   if (url.pathname === '/api/health') return json({ ok: true });
+  if (url.pathname === '/api/sso/key') return json(await ssoKey(env), 200, { 'cache-control': 'public, max-age=300' });
   await ensureTitle(env);
-  const email = await accessEmail(req, env);
-  if (!email) return json({ error: 'unauthorized' }, 401);
+  const viaSession = await sessionEmail(req, env);
+  const email = viaSession || (await accessEmail(req, env));
+  if (!email) return json({ error: 'unauthorized', portal: portalOn(env) ? PORTAL(env) + '/#/naseej' : null }, 401);
+  if (viaSession && req.method !== 'GET' && req.headers.get('origin') !== url.origin) return json({ error: 'bad origin' }, 403); // CSRF: الكوكي وحدها لا تكفي لطلب كتابة
+  if (url.pathname === '/api/logout') return handleLogout(req, env);
   let user = await one(env, 'SELECT * FROM users WHERE email=?', email);
   if (!user && env.ADMIN_EMAIL && String(env.ADMIN_EMAIL).toLowerCase().split(/[,;\s]+/).includes(email)) { await run(env, "INSERT INTO users(email,name,role,centers,assignments,active) VALUES(?,?, 'admin','[]','[]',1)", email, email.split('@')[0]); user = await one(env, 'SELECT * FROM users WHERE email=?', email); }
   if (!user || !user.active) return json({ error: 'not provisioned' }, 403);
@@ -144,8 +149,9 @@ async function api(req, env, url) {
       return json({ ok: true, applied: done, counts: pl.counts });
     }
     if (p === '/api/usage') { if (!mypol.manageUsers) return json({ error: 'forbidden' }, 403); return json(await usage(env)); }
-    if (p === '/api/me') { await run(env, 'UPDATE users SET last_login=? WHERE email=?', Date.now(), email); return json({ name: user.name, label: user.name, title: user.title || '', email, access: true, role: user.role, centers: userCenters(user), projects: userProjects(user), assignments: activeAssign(user), mustChange: false, seq: await curSeq(env), policy: { routes: mypol.routes || [], manageUsers: !!mypol.manageUsers, read: mypol.read || {}, write: mypol.write || {}, hidden: mypol.hidden || {} } }); }
-    if (p === '/api/logout') return json({ ok: true });
+    if (p === '/api/me') { await run(env, 'UPDATE users SET last_login=? WHERE email=?', Date.now(), email); return json({ portal: portalOn(env) ? PORTAL(env) : null, managed: portalOn(env), name: user.name, label: user.name, title: user.title || '', email, access: true, role: user.role, centers: userCenters(user), projects: userProjects(user), assignments: activeAssign(user), mustChange: false, seq: await curSeq(env), policy: { routes: mypol.routes || [], manageUsers: !!mypol.manageUsers, read: mypol.read || {}, write: mypol.write || {}, hidden: mypol.hidden || {} } }); }
+    if (p === '/api/portal/projects' && m === 'GET') return json({ projects: jp((await one(env, "SELECT v FROM kv WHERE k='portal_projects'"))?.v, []), at: (await one(env, "SELECT v FROM kv WHERE k='dir_at'"))?.v || null });
+    if (p === '/api/portal/sync' && m === 'POST') { if (!mypol.manageUsers) return json({ error: 'forbidden' }, 403); const r = await syncDirectory(env); await aud(env, user.email, 'dir_sync', JSON.stringify(r).slice(0, 300)); return json(r, r.ok ? 200 : 502); }
     if (p === '/api/pull' && m === 'GET') return json(await pull(env, user, +url.searchParams.get('since') || 0));
     if (p === '/api/push' && m === 'POST') return json(await push(env, user, (await body()).changes || []));
     if (p.startsWith('/api/users') || p === '/api/policy' || p.startsWith('/api/sessions') || p === '/api/audit') {
@@ -153,6 +159,7 @@ async function api(req, env, url) {
       if (p === '/api/sessions') return json({ sessions: [] }); // الأجهزة والجلسات تديرها Access
       if (p === '/api/sessions/revoke') return json({ ok: true });
       if (p === '/api/users' && m === 'GET') return json({ users: (await all(env, 'SELECT email,name,title,role,centers,assignments,active,last_login FROM users')).map((u) => ({ ...u, name: u.email, label: u.name, centers: userCenters(u), rawCenters: jp(u.centers, []), assignments: jp(u.assignments, []), devices: 0 })) });
+      if (portalOn(env) && p.startsWith('/api/users') && m !== 'GET') return json({ error: 'managed', portal: PORTAL(env) + '/#/naseej-access' }, 409); // المستخدمون يُدارون من البوابة
       if (p === '/api/users' && m === 'POST') { const b = await body(), em = String(b.email || b.name || '').trim().toLowerCase(); if (!EMAIL.test(em) || !POL[b.role]) return json({ error: 'bad' }, 400); if (await one(env, 'SELECT 1 x FROM users WHERE email=?', em)) return json({ error: 'exists' }, 409); await run(env, 'INSERT INTO users(email,name,title,role,centers,assignments,active) VALUES(?,?,?,?,?,?,1)', em, String(b.label || em.split('@')[0]).slice(0, 60), String(b.title || '').slice(0, 80), b.role, JSON.stringify(b.centers || []), JSON.stringify(cleanAs(b.assignments))); await aud(env, user.email, 'add_user', em + ':' + b.role); return json({ ok: true }); }
       if (p === '/api/users' && m === 'PUT') { const b = await body(), em = String(b.name || b.email || '').toLowerCase(), t = await one(env, 'SELECT * FROM users WHERE email=?', em); if (!t) return json({ error: 'none' }, 404); const st = []; if (b.role && POL[b.role] && !(t.email === user.email && b.role !== user.role)) st.push(q(env, 'UPDATE users SET role=? WHERE email=?', b.role, em)); if (typeof b.label === 'string' && b.label.trim()) st.push(q(env, 'UPDATE users SET name=? WHERE email=?', b.label.trim().slice(0, 60), em)); if (typeof b.title === 'string') st.push(q(env, 'UPDATE users SET title=? WHERE email=?', b.title.trim().slice(0, 80), em)); if (b.assignments) st.push(q(env, 'UPDATE users SET assignments=? WHERE email=?', JSON.stringify(cleanAs(b.assignments)), em)); if (b.centers) st.push(q(env, 'UPDATE users SET centers=? WHERE email=?', JSON.stringify(b.centers), em)); if (st.length) await env.DB.batch(st); await aud(env, user.email, 'edit_user', em + (b.role ? ' role=' + b.role : '') + (b.assignments ? ' assign' : '')); return json({ ok: true }); }
       if (p === '/api/users/disable' && m === 'POST') { const b = await body(), em = String(b.name || b.email || '').toLowerCase(); if (em === user.email) return json({ error: 'self' }, 400); await run(env, 'UPDATE users SET active=? WHERE email=?', b.active ? 1 : 0, em); await aud(env, user.email, b.active ? 'enable_user' : 'disable_user', em); return json({ ok: true }); }
@@ -166,13 +173,18 @@ async function api(req, env, url) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
+    if (url.pathname === '/sso') return handleSso(req, env, ctx);
     if (url.pathname.startsWith('/api/')) return api(req, env, url);
+    // فتح الصفحة بلا جلسة (ولا Access أمام النظام): الدخول من البوابة
+    if ((url.pathname === '/' || url.pathname === '/index.html') && portalOn(env) && !req.headers.get('cf-access-jwt-assertion') && !env.DEV_EMAIL && !(await sessionEmail(req, env))) return Response.redirect(PORTAL(env) + '/#/naseej', 302);
     const res = await env.ASSETS.fetch(req);
     if ((url.pathname === '/' || url.pathname === '/index.html') && (res.headers.get('content-type') || '').includes('text/html')) {
       return new HTMLRewriter().on('head', { element(e) { e.prepend('<meta name="nawa-server" content="1"><meta name="nawa-access" content="1">', { html: true }); } }).transform(new Response(res.body, { status: res.status, headers: { ...Object.fromEntries(res.headers), 'cache-control': 'no-cache' } }));
     }
     return res;
   },
+  // مزامنة الدليل من البوابة كل ساعة (الموظفون والأدوار والتكليفات والمراكز والمشاريع)
+  async scheduled(_ev, env, ctx) { if (portalOn(env)) ctx.waitUntil(syncDirectory(env).then((r) => console.log('dir sync', JSON.stringify(r).slice(0, 300)))); },
 };

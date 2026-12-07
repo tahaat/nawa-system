@@ -11,6 +11,7 @@ export function createSync({ db, meta, cfg, fetchFn = globalThis.fetch, now = ()
     const r = await fetchFn(cfg.url.replace(/\/$/, '') + path, { ...opt, headers: hdr, credentials: 'same-origin' });
     if (cfg.access && (r.redirected || /text\/html/.test(r.headers?.get?.('content-type') || ''))) throw new Error('انتهت جلسة الدخول (Cloudflare Access) — أعد تحميل الصفحة');
     if (r.status === 403 && cfg.access) throw new Error('حسابك غير مُضاف إلى النظام بعد — اطلب من المدير إضافتك');
+    if (r.status === 401 && cfg.access) { const j = await r.json?.().catch(() => null); if (j?.portal && typeof location !== 'undefined') location.href = j.portal; throw new Error('انتهت جلسة الدخول — يُعاد فتح نسيج من البوابة'); }
     if (r.status === 401) throw new Error('رمز الدخول غير صالح');
     if (!r.ok) throw new Error('خطأ الخادم ' + r.status);
     return r.json();

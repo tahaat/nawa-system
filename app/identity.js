@@ -37,7 +37,7 @@ function openProfile() {
   <h2>${esc(i.name)}</h2>${i.title ? `<p class="idtitle">${esc(i.title)}</p>` : ''}<span class="badge b-ok">${esc(i.roleLabel)}</span>
   <div class="idrows">${row('البريد', i.email ? `<bdi dir="ltr">${esc(i.email)}</bdi>` : '')}${row('المراكز', i.centers.map(esc).join('، '))}${row('التكليفات', i.asg.map(esc).join('<br>'))}</div>
   ${i.cloud ? '' : `<div class="idedit"><label>الاسم الكامل<input id="idn" value="${esc(dprof().name || '')}" maxlength="60" placeholder="حنين أبو سليم"></label><label>المسمى الوظيفي<input id="idt" value="${esc(dprof().title || '')}" maxlength="80" placeholder="منسقة إدارية في قسم المتابعة والتقييم"></label><p class="small">يُحفظ على هذا الجهاز فقط ويُعرض في الواجهة.</p></div>`}
-  <div class="row idbtns">${i.cloud ? '' : '<button data-act="profileSave">حفظ الاسم</button>'}<button data-act="logout">${i.cloud ? 'تسجيل الخروج' : 'تبديل الدور / خروج'}</button><button class="sec" data-act="profileClose">إغلاق</button></div></div>`;
+  <div class="row idbtns">${C.me()?.portal ? `<a class="btn sec" href="${esc(C.me().portal)}/#/portal">البوابة</a>` : ''}${i.cloud ? '' : '<button data-act="profileSave">حفظ الاسم</button>'}<button data-act="logout">${i.cloud ? 'تسجيل الخروج' : 'تبديل الدور / خروج'}</button><button class="sec" data-act="profileClose">إغلاق</button></div></div>`;
   w.addEventListener('keydown', (e) => { if (e.key === 'Escape') w.remove(); });
   w.addEventListener('click', (e) => { if (e.target === w) w.remove(); });
   document.body.appendChild(w); w.querySelector('.idbtns button')?.focus();
@@ -51,6 +51,8 @@ export const identityActions = () => ({
     const i = identity(); document.getElementById('idcard')?.remove(); if (!i) return;
     if (!i.cloud) return C.actions.roleSwitch();
     if (C.pending() && !(await C.ask('توجد تغييرات لم تُرفع بعد. اتصل بالإنترنت وزامن أولًا، أو تابع الخروج وستبقى على الجهاز. متابعة الخروج؟'))) return;
+    const portal = C.me()?.portal;
+    if (portal) { let to = portal + '/#/portal'; try { const r = await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }); to = (await r.json()).portal || to; } catch { /* دون اتصال */ } location.href = to; return; }
     if (i.access) { location.href = '/cdn-cgi/access/logout'; return; }
     return C.actions.cloudLogout();
   },

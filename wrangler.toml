@@ -14,6 +14,14 @@ binding = "DB"
 database_name = "naseej"
 database_id = "4fcbe18a-c04f-43e0-9b4a-ff98878b5865"
 
+[vars]
+# رابط «بوابة النوى الرقمية»: مصدر الهوية والموظفين والمراكز والمشاريع (ليس سرّاً). فارغ = يعمل بـ Access وحده كما كان.
+PORTAL_URL = "https://nawa-hr.nawa-attendance.workers.dev"
+
+# مزامنة الدليل من البوابة كل ساعة (الدقيقة 17 لتجنّب ازدحام رأس الساعة)
+[triggers]
+crons = ["17 * * * *"]
+
 # القيم الحقيقية تُضبط من لوحة Cloudflare (Settings ▸ Variables) ولا تُكتب في المستودع العام:
 #   TEAM_DOMAIN  مثل  yourteam.cloudflareaccess.com
 #   POLICY_AUD   معرّف تطبيق Access (Application Audience tag)
