@@ -12,3 +12,5 @@ CREATE TABLE IF NOT EXISTS usage(day TEXT PRIMARY KEY, req INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, email TEXT, exp INTEGER);
 CREATE TABLE IF NOT EXISTS sso_jti(jti TEXT PRIMARY KEY, exp INTEGER);
+-- صورة الموظف (رابط https من البوابة)
+-- ALTER TABLE users ADD COLUMN photo TEXT;  (يُضاف تلقائيًا عند أول طلب)

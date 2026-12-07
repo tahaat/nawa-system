@@ -48,6 +48,7 @@ async function ensure(env) {
     env.DB.prepare('CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, email TEXT, exp INTEGER)'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS sso_jti(jti TEXT PRIMARY KEY, exp INTEGER)'),
   ]);
+  for (const c of ['title', 'photo']) { try { await env.DB.prepare(`ALTER TABLE users ADD COLUMN ${c} TEXT`).run(); } catch { /* موجود */ } }
   ready = true;
 }
 const kvGet = async (env, k) => (await env.DB.prepare('SELECT v FROM kv WHERE k=?').bind(k).first())?.v ?? null;
@@ -103,9 +104,9 @@ async function projectMap(env) {
   return new Map(rows.map((r) => [`pp${r.pid}`, r.id]));
 }
 export const mapAssign = (list, pm) => (Array.isArray(list) ? list : []).slice(0, 40).map((a) => ({ project: pm.get(a.project) || String(a.project || ''), center: String(a.center || ''), from: a.from || '', to: a.to || '' })).filter((a) => a.project);
-const userRow = (p, pm) => ({ email: String(p.email).toLowerCase(), name: String(p.name || p.email).slice(0, 60), title: String(p.title || '').slice(0, 80), role: ROLES.includes(p.role) ? p.role : null, centers: JSON.stringify(p.home ? [p.home] : []), assignments: JSON.stringify(mapAssign(p.assignments, pm)) });
-const UPSERT = `INSERT INTO users(email,name,title,role,centers,assignments,active) VALUES(?,?,?,?,?,?,1)
-  ON CONFLICT(email) DO UPDATE SET name=excluded.name, title=excluded.title, role=excluded.role, centers=excluded.centers, assignments=excluded.assignments, active=1`;
+const userRow = (p, pm) => ({ email: String(p.email).toLowerCase(), name: String(p.name || p.email).slice(0, 60), title: String(p.title || '').slice(0, 80), photo: /^https:\/\//.test(p.photo || '') ? String(p.photo).slice(0, 500) : '', role: ROLES.includes(p.role) ? p.role : null, centers: JSON.stringify(p.home ? [p.home] : []), assignments: JSON.stringify(mapAssign(p.assignments, pm)) });
+const UPSERT = `INSERT INTO users(email,name,title,photo,role,centers,assignments,active) VALUES(?,?,?,?,?,?,?,1)
+  ON CONFLICT(email) DO UPDATE SET name=excluded.name, title=excluded.title, photo=excluded.photo, role=excluded.role, centers=excluded.centers, assignments=excluded.assignments, active=1`;
 
 // ===== /sso?t=… : تذكرة البوابة ← جلسة
 const page = (env, msg, code = 403) => new Response(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>نَسيج</title><body style="font-family:system-ui,Tahoma,sans-serif;background:#f8f5f2;display:grid;place-items:center;min-height:100vh;margin:0"><main style="background:#fff;border:1px solid #e6dccf;border-radius:14px;padding:28px;max-width:420px;text-align:center"><h1 style="color:#A21008;font-size:22px;margin:0 0 10px">نَسيج</h1><p style="line-height:1.8">${esc(msg)}</p>${portalOn(env) ? `<p><a href="${esc(PORTAL(env))}/#/portal" style="display:inline-block;background:#A21008;color:#fff;padding:10px 18px;border-radius:10px;text-decoration:none">العودة إلى البوابة</a></p>` : ''}</main></body></html>`, { status: code, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
@@ -126,7 +127,7 @@ export async function handleSso(req, env, ctx) {
   if (!u.role) return page(env, 'دورك في نسيج غير معروف. راجع مسؤول النظام.', 403);
   const token = rand(32);
   await env.DB.batch([
-    env.DB.prepare(UPSERT).bind(u.email, u.name, u.title, u.role, u.centers, u.assignments),
+    env.DB.prepare(UPSERT).bind(u.email, u.name, u.title, u.photo, u.role, u.centers, u.assignments),
     env.DB.prepare('UPDATE users SET last_login=? WHERE email=?').bind(now, u.email),
     env.DB.prepare('INSERT INTO sessions(token_hash,email,exp) VALUES(?,?,?)').bind(await sha256(token), u.email, now + SESSION_SECONDS * 1000),
     env.DB.prepare('DELETE FROM sessions WHERE exp<?').bind(now),
@@ -152,10 +153,10 @@ export async function syncDirectory(env) {
   const DB = env.DB, stmts = [], pm = await projectMap(env);
 
   // المستخدمون: يُكتب المتغيّر فقط، ومن غاب عن الدليل يُعطَّل (بشرط وجود مدير واحد على الأقل كي لا يُقفل النظام بخطأ إعداد)
-  const have = new Map((await DB.prepare('SELECT email,name,title,role,centers,assignments,active FROM users').all()).results.map((u) => [String(u.email).toLowerCase(), u]));
+  const have = new Map((await DB.prepare('SELECT email,name,title,photo,role,centers,assignments,active FROM users').all()).results.map((u) => [String(u.email).toLowerCase(), u]));
   const want = d.people.map((p) => userRow(p, pm)).filter((u) => u.role);
   let changed = 0, off = 0;
-  for (const u of want) { const o = have.get(u.email); if (!o || o.active !== 1 || o.name !== u.name || (o.title || '') !== u.title || o.role !== u.role || o.centers !== u.centers || o.assignments !== u.assignments) { stmts.push(DB.prepare(UPSERT).bind(u.email, u.name, u.title, u.role, u.centers, u.assignments)); changed++; } }
+  for (const u of want) { const o = have.get(u.email); if (!o || o.active !== 1 || o.name !== u.name || (o.title || '') !== u.title || (o.photo || '') !== u.photo || o.role !== u.role || o.centers !== u.centers || o.assignments !== u.assignments) { stmts.push(DB.prepare(UPSERT).bind(u.email, u.name, u.title, u.photo, u.role, u.centers, u.assignments)); changed++; } }
   if (want.some((u) => u.role === 'admin')) {
     const keep = new Set(want.map((u) => u.email));
     for (const [em, o] of have) if (o.active === 1 && !keep.has(em)) { stmts.push(DB.prepare('UPDATE users SET active=0 WHERE email=?').bind(em), DB.prepare('DELETE FROM sessions WHERE email=?').bind(em)); off++; }

@@ -17,6 +17,7 @@ const t = new URL(g.j.url).searchParams.get('t'); const forged = t.slice(0, -4) 
 ok((await fetch(`${N}/sso?t=${forged}`, { redirect: 'manual' })).status === 401, 'تذكرة معدّلة تُرفض');
 const me = await ns('GET', '/api/me', cookie);
 ok(me.s === 200 && me.j.role === 'admin' && me.j.managed === true && me.j.portal === P && me.j.label === 'طه' && me.j.title === 'أخصائي تكنولوجيا المعلومات', 'نسيج يعرف الداخل: الاسم والمسمى والدور من البوابة');
+ok(me.j.photo === 'https://img.test/t.jpg', 'صورة الموظف من البوابة');
 ok((await ns('POST', '/api/portal/sync', cookie, {}, null)).s === 403, 'كتابة بلا Origin تُرفض (CSRF)');
 const s1 = await ns('POST', '/api/portal/sync', cookie, {});
 ok(s1.s === 200 && s1.j.ok && s1.j.people === 2, 'مزامنة الدليل: شخصان');
