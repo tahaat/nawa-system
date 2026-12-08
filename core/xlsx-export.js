@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { sttRows, bttRows, dashboard } from './aggregate.js';
 import { ageAt, bandOf } from './model.js';
+import { allRates } from './attendance-rate.js';
 
 export const BRAND = { red: 'FFA21008', gold: 'FFE6A901', pink: 'FFFF9798', tint: 'FFFFF1F1', font: 'Sakkal Majalla' };
 const hdr = (ws, row) => { row.eachCell((c) => { c.font = { name: BRAND.font, bold: true, size: 13, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND.red } }; c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; c.border = { bottom: { style: 'medium', color: { argb: BRAND.gold } } }; }); row.height = 28; };
@@ -29,7 +30,18 @@ export async function exportBTT(db, projectId) {
   for (const b of rows) { const age = ageAt(b, new Date().toISOString().slice(0, 10)), n = ws.rowCount + 1;
     ws.addRow([b.id, b.name, age, bandOf(age)?.key || '', b.sex === 'M' ? 'ذكر' : 'أنثى', b.disability ? 'نعم' : 'لا', (b.disabilityType || '') + (b.disabilityOther ? ': ' + b.disabilityOther : ''), b.dob ? new Date(b.dob + 'T00:00:00Z') : null, b.phone || '', b.status || '', b.previous || '', ...acts.map((a) => b.attendance[a.id] || null),
       { formula: `SUM(${colL(a0)}${n}:${colL(a0 + acts.length - 1)}${n})`, result: b.totalSessions }]); }
-  body(ws); return wb.xlsx.writeBuffer();
+  body(ws); rateSheet(wb, db, projectId); return wb.xlsx.writeBuffer();
+}
+// الورقة الثانية: نُفِّذ / حضر / غاب / النسبة لكل مستفيد ونشاط (الورقة الأولى المعتمدة لا تتغير)
+function rateSheet(wb, db, projectId) {
+  const ws = sheet(wb, 'الحضور والغياب'), rates = allRates(db, { projectId: projectId || '' }), ctr = new Map(db.centers.map((c) => [c.id, c.name])), pn = new Map(db.projects.map((p) => [p.id, p.name]));
+  ws.addRow(['الرمز', 'الاسم', 'المركز', ...(projectId ? [] : ['المشروع']), 'النشاط', 'نُفِّذ', 'حضر', 'غاب', 'النسبة']); hdr(ws, ws.getRow(1));
+  const off = projectId ? 0 : 1; [14, 30, 18, ...(off ? [24] : []), 26, 10, 10, 10, 10].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  for (const b of db.beneficiaries) { const r = rates.get(b.id); if (!r) continue;
+    for (const x of r.rows) { const n = ws.rowCount + 1, E = colL(5 + off), A = colL(6 + off);
+      ws.addRow([b.id, b.name, ctr.get(x.centerId) || '', ...(off ? [pn.get(x.projectId) || ''] : []), x.name, x.executed, x.attended, { formula: `${E}${n}-${A}${n}`, result: x.absent }, { formula: `IF(${E}${n}=0,"",${A}${n}/${E}${n})`, result: x.executed ? x.attended / x.executed : '' }]);
+      ws.getCell(`${colL(9 + off)}${n}`).numFmt = '0%'; } }
+  body(ws); ws.autoFilter = { from: 'A1', to: `${colL(9 + off)}1` };
 }
 const colL = (n) => { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
 

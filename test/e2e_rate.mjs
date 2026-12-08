@@ -1,0 +1,21 @@
+// تقرير الحضور والغياب لمستفيد واحد: يفتح بالضغط على الاسم كنافذة منبثقة، مع فلتر المدة وعمود النسبة
+import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
+const b = await chromium.launch(), pg = await (await b.newContext({ viewport: { width: 1400, height: 900 } })).newPage(); const errs = [];
+pg.on('pageerror', (e) => errs.push(e.message)); const log = (m, ok) => console.log(ok ? 'ok  ' : 'FAIL', m);
+await pg.goto('http://localhost:8765/'); await pg.waitForSelector('#nav'); await pg.click('[data-act=newProject]'); await pg.waitForTimeout(300);
+await pg.evaluate(() => { const d = window.__nawa.db, p = d.projects[0], c = d.centers[0]?.id || 'c1'; if (!p.activities.length) p.activities.push({ id: 'act_ar', name: 'العربي' }); const a = p.activities[0];
+  d.beneficiaries.push({ id: 'salma', name: 'سلمى أحمد محمد علي', sex: 'F' });
+  d.enrollments.push({ id: 'en_salma', beneficiaryId: 'salma', projectId: p.id, centerId: c, status: 'active', start: '2026-09-01', end: '' });
+  const ds = ['2026-10-02', '2026-10-09', '2026-10-16', '2026-10-23', '2026-11-05'];
+  ds.forEach((dt, i) => d.sessions.push({ id: 'rs' + i, projectId: p.id, activityId: a.id, centerId: c, mode: 'roll', date: dt, attendance: i === 1 ? [] : ['salma'] })); });
+await pg.click('a[data-go=bnf]'); await pg.waitForTimeout(400);
+log('عمود نسبة الحضور', (await pg.locator('#bnres [data-act=bRate].rt').first().innerText()) === '80%');
+await pg.click('#bnres button.lnk[data-act=bRate][data-id=salma]:not(.rt)'); await pg.waitForTimeout(200);
+const cells = async () => pg.locator('.rate-t tr').nth(1).locator('td').allInnerTexts();
+let c = await cells(); log('كامل المدة: نُفِّذ 5 حضر 4 غاب 1', c[1] === '5' && c[2] === '4' && c[3] === '1');
+await pg.fill('#rt-from', '2026-10-01'); await pg.locator('#rt-from').dispatchEvent('change'); await pg.fill('#rt-to', '2026-10-31'); await pg.locator('#rt-to').dispatchEvent('change'); await pg.waitForTimeout(150);
+c = await cells(); log('أكتوبر: نُفِّذ 4 حضر 3 غاب 1', c[1] === '4' && c[2] === '3' && c[3] === '1');
+await pg.screenshot({ path: process.env.SHOT || '/tmp/rate.png' });
+await pg.click('[data-act=bAttsClose]'); log('الإغلاق', (await pg.locator('#attmodal').count()) === 0);
+await pg.selectOption('#bf-rate', '75'); await pg.waitForTimeout(150); log('فلتر أقل من 75% يستبعدها', (await pg.locator('#bnres [data-id=salma]').count()) === 0);
+log('بلا أخطاء صفحة', errs.length === 0); if (errs.length) console.log(errs); await b.close();

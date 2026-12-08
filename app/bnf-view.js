@@ -8,6 +8,7 @@ import { pager } from './pager.js';
 import { context, sumCats } from '../core/aggregate.js';
 import { uniqueReach } from '../core/sessquery.js';
 import { ensureEnrollment, endEnrollment, reactivate, findEnrollment } from '../core/enroll.js';
+import { childRates, allRates, period } from '../core/attendance-rate.js';
 import { putDraft, delDraft, draftsCard, newDraftId } from './drafts.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const $ = (s, r = document) => r.querySelector(s);
@@ -84,6 +85,7 @@ export function vBnf() {
     <label>الاسم<select id="bf-name" data-bf="name"><option value="">الكل</option><option value="short">منقوص المقاطع</option></select></label>
     <label>المشروع<select id="bf-proj" data-bf="proj"><option value="">الكل</option><option value="-">بلا مشروع</option>${ctx.db.projects.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
     <label>الحضور<select id="bf-att2" data-bf="att2"><option value="">الكل</option><option value="1">له حضور</option><option value="0">بلا حضور</option></select></label>
+    <label>نسبة الحضور<select id="bf-rate" data-bf="rate"><option value="">الكل</option><option value="50">أقل من 50%</option><option value="75">أقل من 75%</option><option value="90">أقل من 90%</option></select></label>
     <button class="sec" data-act="bfReset">مسح الفلاتر</button></div><div id="bnres"></div></div>`;
   paintList(); paintUq(); document.querySelectorAll('[data-uq]').forEach((e) => (e.onchange = () => { uq[e.dataset.uq] = e.type === 'checkbox' ? e.checked : e.value; if (e.dataset.uq === 'projectId') { const ok = new Set(uqActs().map((a) => a.id)); if (uq.act && !ok.has(uq.act)) uq.act = ''; vBnf(); return; } paintUq(); }));
   const bf = { ...st.f }; for (const [k, v] of Object.entries(bf)) { const e = $('#bf-' + k); if (e) e.value = v; }
@@ -116,6 +118,7 @@ function paintList() {
   const e = $('#bnres'); if (!e) return; const db = ctx.db, q = st.q.trim(), f = st.f, need = nameNeed(), today = iso(new Date());
   const att = new Map(); for (const x of db.sessions) if (x.mode === 'roll') for (const id of x.attendance || []) att.set(id, (att.get(id) || 0) + 1);
   const enr = new Map(), pn = new Map(db.projects.map((p) => [p.id, p.name])); for (const e of db.enrollments) (enr.get(e.beneficiaryId) || enr.set(e.beneficiaryId, []).get(e.beneficiaryId)).push(e);
+  const rates = allRates(db), rp = (id) => rates.get(id)?.total.pct;
   const all = db.beneficiaries.filter((b) => {
     if (q && !(b.name.includes(q) || (b.phone || '').includes(q) || (b.nationalId || '').includes(q))) return false;
     const age = ageAt(b, today);
@@ -126,17 +129,38 @@ function paintList() {
     if (f.name === 'short' && words(b.name) >= need) return false;
     if (f.proj) { const ps = (enr.get(b.id) || []).filter((e) => e.status !== 'ended'); if (f.proj === '-' ? ps.length : !ps.some((e) => e.projectId === f.proj)) return false; }
     if (f.att2 === '1' && !att.get(b.id)) return false; if (f.att2 === '0' && att.get(b.id)) return false;
+    if (f.rate && !(rp(b.id) != null && rp(b.id) < +f.rate)) return false;
     return true;
   }), P = pager('bnf', all.length, paintList, JSON.stringify([q, f])), list = P.slice(all);
   e.innerHTML = `<p class="small">${all.length === db.beneficiaries.length ? `${all.length} مستفيد` : `النتيجة: <b>${all.length}</b> من ${db.beneficiaries.length} مستفيد`}</p>
-  ${P.html()}<div class="tw"><table><tr><th>الاسم</th><th>الجنس</th><th>العمر</th><th>الفئة</th><th>إعاقة</th><th>الجوال</th><th>المشاريع</th><th>مرفقات</th><th>جلسات حضور</th><th></th></tr>${list.map((b) => { const age = ageAt(b, today), n = att.get(b.id) || 0, short = words(b.name) < need;
-    return `<tr><td>${esc(b.name)}${short ? ' <span class="badge b-warn">منقوص</span>' : ''}</td><td>${b.sex === 'M' ? 'ذكر' : 'أنثى'}</td><td>${age ?? '؟'}</td><td>${bandOf(age)?.key || '—'}</td><td>${b.disability ? esc(b.disabilityType ? b.disabilityType + (b.disabilityOther ? ': ' + b.disabilityOther : '') : 'نعم') : ''}</td><td dir="ltr">${esc(b.phone || '')}</td><td>${(enr.get(b.id) || []).map((e) => `<span class="badge ${e.status === 'ended' ? '' : 'b-ok'}" title="${e.status === 'ended' ? 'انتهى' : 'نشط'}" ${e.status === 'ended' ? 'style="text-decoration:line-through;opacity:.7"' : ''}>${esc(pn.get(e.projectId) || e.projectId)}</span>`).join(' ') || '<span class="small">—</span>'} <button class="sec attb" data-act="bEnr" data-id="${b.id}" title="إدارة المشاريع">⚙</button></td><td>${(b.attachments || []).length ? `<button class="sec attb" data-act="bAtts" data-id="${b.id}" title="عرض المرفقات">📎 ${b.attachments.length}</button>` : '<span class="small">—</span>'}</td><td>${n}</td><td><button class="sec" data-act="bEdit" data-id="${b.id}">تعديل</button> <button class="x" data-act="bDel" data-id="${b.id}">حذف</button></td></tr>`; }).join('') || '<tr><td colspan="9" class="small">لا نتائج مطابقة.</td></tr>'}</table></div>${P.html()}`;
+  ${P.html()}<div class="tw"><table><tr><th>الاسم</th><th>الجنس</th><th>العمر</th><th>الفئة</th><th>إعاقة</th><th>الجوال</th><th>المشاريع</th><th>مرفقات</th><th>جلسات حضور</th><th title="حضوره من مجموع ما نُفِّذ في أنشطته بمركزه منذ انتسابه">نسبة الحضور</th><th></th></tr>${list.map((b) => { const age = ageAt(b, today), n = att.get(b.id) || 0, short = words(b.name) < need;
+    const r = rates.get(b.id)?.total;
+    return `<tr><td><button class="lnk" data-act="bRate" data-id="${b.id}" title="تقرير الحضور والغياب">${esc(b.name)}</button>${short ? ' <span class="badge b-warn">منقوص</span>' : ''}</td><td>${b.sex === 'M' ? 'ذكر' : 'أنثى'}</td><td>${age ?? '؟'}</td><td>${bandOf(age)?.key || '—'}</td><td>${b.disability ? esc(b.disabilityType ? b.disabilityType + (b.disabilityOther ? ': ' + b.disabilityOther : '') : 'نعم') : ''}</td><td dir="ltr">${esc(b.phone || '')}</td><td>${(enr.get(b.id) || []).map((e) => `<span class="badge ${e.status === 'ended' ? '' : 'b-ok'}" title="${e.status === 'ended' ? 'انتهى' : 'نشط'}" ${e.status === 'ended' ? 'style="text-decoration:line-through;opacity:.7"' : ''}>${esc(pn.get(e.projectId) || e.projectId)}</span>`).join(' ') || '<span class="small">—</span>'} <button class="sec attb" data-act="bEnr" data-id="${b.id}" title="إدارة المشاريع">⚙</button></td><td>${(b.attachments || []).length ? `<button class="sec attb" data-act="bAtts" data-id="${b.id}" title="عرض المرفقات">📎 ${b.attachments.length}</button>` : '<span class="small">—</span>'}</td><td>${n}</td><td>${r ? `<button class="lnk rt ${r.pct < 75 ? 'low' : ''}" data-act="bRate" data-id="${b.id}" title="نُفِّذ ${r.executed} · حضر ${r.attended} · غاب ${r.absent}">${r.pct}%</button>` : '<span class="small">—</span>'}</td><td><button class="sec" data-act="bEdit" data-id="${b.id}">تعديل</button> <button class="x" data-act="bDel" data-id="${b.id}">حذف</button></td></tr>`; }).join('') || '<tr><td colspan="11" class="small">لا نتائج مطابقة.</td></tr>'}</table></div>${P.html()}`;
 }
 function enrModal(id) {
   const b = ctx.db.beneficiaries.find((x) => x.id === id); if (!b) return;
   const rows = ctx.db.projects.map((p) => { const e = findEnrollment(ctx.db, id, p.id), on = e && e.status !== 'ended';
     return `<tr><td>${esc(p.name)}</td><td>${on ? '<span class="badge b-ok">نشط</span>' : e ? `<span class="badge">انتهى ${esc(e.end || '')}</span>` : '<span class="small">غير مسجَّل</span>'}</td><td>${on ? `<button class="sec" data-act="bEnrSet" data-id="${id}" data-p="${esc(p.id)}" data-do="end">إنهاء الانتماء</button>` : `<button data-act="bEnrSet" data-id="${id}" data-p="${esc(p.id)}" data-do="${e ? 'on' : 'add'}">${e ? 'إعادة تفعيل' : 'تسجيل في المشروع'}</button>`}</td></tr>`; }).join('');
   openAtts(`<div class="modal-h"><h3>مشاريع: ${esc(b.name)}</h3><button class="sec" data-act="bAttsClose">إغلاق</button></div><p class="small">يمكن للمستفيد أن يكون في أكثر من مشروع بنفس الوقت. إنهاء الانتماء يُبقي سجل حضوره السابق ولا يحذف شيئًا.</p><div class="tw"><table><tr><th>المشروع</th><th>الحالة</th><th></th></tr>${rows || '<tr><td colspan="3">لا مشاريع</td></tr>'}</table></div>`);
+}
+// ---- تقرير حضور مستفيد واحد (نافذة منبثقة) ----
+const rt = { id: '', projectId: '', from: '', to: '', q: '' };
+function rateModal() {
+  const db = ctx.db, b = db.beneficiaries.find((x) => x.id === rt.id); if (!b) return;
+  const pids = [...new Set(db.sessions.filter((s) => s.mode === 'roll' && (s.attendance || []).includes(b.id)).map((s) => s.projectId))];
+  const ps = db.projects.filter((p) => pids.includes(p.id)); if (rt.projectId && !pids.includes(rt.projectId)) rt.projectId = '';
+  const r = childRates(db, b.id, rt), multi = !rt.projectId && ps.length > 1, pn = new Map(db.projects.map((p) => [p.id, p.name]));
+  const bar = (x) => x == null ? '—' : `<span class="rbar ${x < 75 ? 'low' : ''}"><i style="width:${x}%"></i></span> <b>${x}%</b>`;
+  const qb = (k, t) => `<button type="button" class="${rt.q === k ? '' : 'sec'}" data-act="bRateQ" data-q="${k}">${t}</button>`;
+  const row = (x, tot) => `<tr${tot ? ' class="tot"' : ''}><td>${tot ? 'الإجمالي' : esc(x.name) + (multi ? ` <span class="small">· ${esc(pn.get(x.projectId) || '')}</span>` : '')}</td><td>${x.executed}</td><td>${x.attended}</td><td>${x.absent}</td><td>${bar(x.pct)}</td></tr>`;
+  openAtts(`<div class="modal-h"><h3>الحضور والغياب: ${esc(b.name)}</h3><button class="sec" data-act="bAttsClose">إغلاق</button></div>
+  <div class="row rate-f">${ps.length > 1 ? `<label>المشروع<select id="rt-p"><option value="">كل مشاريعه</option>${ps.map((p) => `<option value="${esc(p.id)}" ${p.id === rt.projectId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>` : ''}
+  <label>من<input type="date" id="rt-from" value="${rt.from}"></label><label>إلى<input type="date" id="rt-to" value="${rt.to}"></label></div>
+  <div class="row rate-q">${qb('all', 'كامل المدة')}${qb('month', 'هذا الشهر')}${qb('prev', 'الشهر السابق')}</div>
+  ${r.rows.length ? `<div class="tw"><table class="rate-t"><tr><th>النشاط</th><th>نُفِّذ</th><th>حضر</th><th>غاب</th><th>النسبة</th></tr>${r.rows.map((x) => row(x)).join('')}${r.rows.length > 1 ? row(r.total, true) : ''}</table></div>` : '<p class="small">لا جلسات منفذة لأنشطته ضمن هذه الفترة.</p>'}
+  <p class="small">«نُفِّذ» = جلسات كشف الأسماء للنشاط في مركزه منذ انتسابه (ولمجموعته إن قُسّم النشاط لمجموعات). تظهر الأنشطة التي حضرها مرة على الأقل فقط. الجلسات المسجلة بالأعداد لا تدخل لأنها بلا أسماء.</p>`);
+  $('#rt-p')?.addEventListener('change', (e) => { rt.projectId = e.target.value; rateModal(); });
+  for (const k of ['from', 'to']) $('#rt-' + k).addEventListener('change', (e) => { rt[k] = e.target.value; rt.q = ''; rateModal(); });
 }
 function openAtts(html) {
   $('#attmodal')?.remove(); const m = document.createElement('div'); m.id = 'attmodal'; m.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true">${html}</div>`;
@@ -181,6 +205,8 @@ export function bnfActions({ toast, ask, save, rerender, dl }) {
       save(); enrModal(id); paintList();
     },
     bAttsClose() { $('#attmodal')?.remove(); },
+    bRate(t) { Object.assign(rt, { id: t.dataset.id, projectId: '', from: '', to: '', q: 'all' }); rateModal(); },
+    bRateQ(t) { Object.assign(rt, period(t.dataset.q), { q: t.dataset.q }); rateModal(); },
     bfReset() { st.f = {}; st.q = ''; vBnf(); },
     async uqXl() {
       const { r } = uqRun(), wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('بلا تكرار', { views: [{ rightToLeft: true }] }), lab = { act: 'النشاط', center: 'المركز', project: 'المشروع' }[uq.by];
