@@ -25,7 +25,7 @@ if (typeof document !== 'undefined') {
   document.addEventListener('load', (e) => { if (e.target?.matches?.('.av img')) e.target.parentElement.classList.add('has-photo'); }, true);
   document.addEventListener('error', (e) => { if (e.target?.matches?.('.av img')) e.target.remove(); }, true);
 }
-export const idChip = { const i = identity(); if (!i) return ''; return `<button class="idchip" data-act="profile" title="${esc(i.name)} — ${esc(i.title || i.roleLabel)}" aria-label="${esc(i.name)}">${avatar(i.name, i.photo)}<span class="idtx"><b>${esc(i.name)}</b><small>${esc(i.title || i.roleLabel)}</small></span></button>`; };
+export const idChip = () => { const i = identity(); if (!i) return ''; return `<button class="idchip" data-act="profile" title="${esc(i.name)} — ${esc(i.title || i.roleLabel)}" aria-label="${esc(i.name)}">${avatar(i.name, i.photo)}<span class="idtx"><b>${esc(i.name)}</b><small>${esc(i.title || i.roleLabel)}</small></span></button>`; };
 
 export function renderWho() {
   const e = document.getElementById('whoami'); if (!e) return; const i = identity();
