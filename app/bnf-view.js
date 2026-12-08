@@ -78,7 +78,7 @@ export async function openBnf(id) { if (!ctx.db.beneficiaries.some((b) => b.id =
 const tabs = () => `<div class="vtabs" role="tablist"><button role="tab" class="${st.tab === 'm' ? 'sec' : ''}" data-act="bTab" data-t="">قائمة المستفيدين</button><button role="tab" class="${st.tab === 'm' ? '' : 'sec'}" data-act="bTab" data-t="m">BTT الشهري</button></div>`;
 export function vBnf() {
   const q = st.q.trim();
-  if (st.tab === 'm') { ctx.view().innerHTML = tabs() + monthlyCard(); paintMonthly(); return; }
+  if (st.tab === 'm') { ctx.view().innerHTML = tabs() + monthlyCard(); bindScope(); paintMonthly(); return; }
   ctx.view().innerHTML = tabs() + (st.edit ? '' : draftsCard(null, 'bnf')) + formHtml(cur()) + `
   <div class="card"><h2>استيراد من Excel</h2><p class="small">الأعمدة المدعومة: الاسم، الجنس، العمر، تاريخ الميلاد، الإعاقة، نوع الإعاقة، الجوال، الهوية، البريد، اسم الطوارئ، هاتف الطوارئ. تُتجاهل القيم غير الصحيحة (جوال/هوية/بريد) وتُعدّ في التقرير.</p>
   <div class="row"><label>الملف<input type="file" id="bimp" accept=".xlsx"></label><button class="sec" data-act="bImp">استيراد</button><button class="sec" data-act="bTpl">تنزيل قالب الاستيراد</button></div><p id="bimsg" class="small"></p></div>
@@ -177,9 +177,12 @@ function monthlyCard() {
   <button class="sec" data-act="bMoX" title="نفس ملف BTT الحالي كما هو + ورقة شهرية لكل مركز بالنموذج المعتمد">تصدير BTT (Excel)</button></div><div id="mores"></div></div>`;
 }
 const lastDay = (ym) => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).toISOString().slice(0, 10);
+// تُربط مرة واحدة لكل رسم للبطاقة (كانت تُربط مع كل إعادة حساب فتتضاعف المستمعات ويتجمد المتصفح)
+function bindScope() {
+  for (const [id, k] of [['mo-p', 'p'], ['mo-c', 'c'], ['mo-from', 'from'], ['mo-to', 'to'], ['mo-cat', 'cat']]) $('#' + id)?.addEventListener('change', (ev) => { mo[k] = ev.target.value; if (k === 'p') { mo.c = ''; if (ctx.ui) ctx.ui.projectId = mo.p; } k === 'p' || k === 'cat' ? vBnf() : paintMonthly(); });
+}
 function paintMonthly() {
   const e = $('#mores'); if (!e) return; const db = ctx.db;
-  for (const [id, k] of [['mo-p', 'p'], ['mo-c', 'c'], ['mo-from', 'from'], ['mo-to', 'to'], ['mo-cat', 'cat']]) $('#' + id)?.addEventListener('change', (ev) => { mo[k] = ev.target.value; if (k === 'p') { mo.c = ''; if (ctx.ui) ctx.ui.projectId = mo.p; } k === 'p' || k === 'cat' ? vBnf() : paintMonthly(); });
   if (!mo.p || !mo.c) { e.innerHTML = '<p class="small">لا جلسات مسجلة لهذا المشروع بعد.</p>'; return; }
   mo.d = bttMonthly(db, mo.p, { center: mo.c, from: mo.from ? mo.from + '-01' : '', to: mo.to ? lastDay(mo.to) : '' });
   const f = mo.f;
@@ -198,7 +201,7 @@ function paintMonthly() {
       <b>الأشهر</b>${mo.d.months.map((m) => ck('m:' + m, monthName(m))).join('')}${ck('tot', 'مجموع حضور الطفل بالشهر')}
       <button type="button" class="sec" data-act="bMoShowAll">إظهار الكل</button></div></details>
     <button type="button" class="sec" data-act="bMoClear" title="مسح البحث والفلاتر">مسح</button></div><div id="motab"></div>`;
-  e.querySelectorAll('[data-mf]').forEach((x) => x.addEventListener(x.type === 'search' ? 'input' : 'change', () => { f[x.dataset.mf] = x.value; paintTable(); }));
+  e.querySelectorAll('[data-mf]').forEach((x) => x.addEventListener(x.type === 'search' ? 'input' : 'change', () => { f[x.dataset.mf] = x.value; clearTimeout(paintTable.t); paintTable.t = setTimeout(paintTable, x.type === 'search' ? 180 : 0); }));
   e.querySelectorAll('[data-mh]').forEach((x) => x.addEventListener('change', () => { x.checked ? H.delete(x.dataset.mh) : H.add(x.dataset.mh); saveHide(); paintTable(); }));
   paintTable();
 }
