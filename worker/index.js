@@ -184,6 +184,16 @@ export default {
     if (!env.PREBUILT_META && (url.pathname === '/' || url.pathname === '/index.html') && res.status === 200 && (res.headers.get('content-type') || '').includes('text/html')) {
       return new HTMLRewriter().on('head', { element(e) { e.prepend('<meta name="nawa-server" content="1"><meta name="nawa-access" content="1">', { html: true }); } }).transform(new Response(res.body, { status: res.status, headers: { ...Object.fromEntries(res.headers), 'cache-control': 'no-cache' } }));
     }
+    // ضغط Cloudflare (zstd/br) يُسقط الوسم القوي، فنرسله ضعيفًا (W/) ونجيب «لم يتغير» بأنفسنا
+    if (env.PREBUILT_META && (url.pathname === '/' || url.pathname === '/index.html')) {
+      const tag = res.headers.get('etag');
+      if (tag && (res.status === 200 || res.status === 304)) {
+        const weak = tag.startsWith('W/') ? tag : `W/${tag}`, inm = (req.headers.get('if-none-match') || '').split(',').map((x) => x.trim().replace(/^W\//, ''));
+        const h = new Headers(res.headers); h.set('etag', weak); h.set('cache-control', 'no-cache');
+        if (inm.includes(tag.replace(/^W\//, ''))) { h.delete('content-length'); h.delete('content-type'); return new Response(null, { status: 304, headers: h }); }
+        return new Response(res.body, { status: res.status, headers: h });
+      }
+    }
     return res;
   },
   // مزامنة الدليل من البوابة كل ساعة (الموظفون والأدوار والتكليفات والمراكز والمشاريع)
