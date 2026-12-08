@@ -224,6 +224,8 @@ form .brandname,dialog .brandname{color:var(--red,#A21008);text-align:center}for
 @media(max-width:800px){#brand{display:none}}
 body.entry #brand .brandsub{display:none}
 #splash{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 40%,#b3180d 0%,#7d0c06 55%,#4a0603 100%);color:#fff;cursor:pointer;transition:opacity .6s ease,transform .6s ease}
+/* قادم من البوابة: شاشة الانتقال هناك بنفس الشكل، فتكمل هنا بلا إعادة دخول للعناصر */
+#splash.cont #sp-logo,#splash.cont .sp-name,#splash.cont .sp-sub{animation:none}#splash.cont .sp-line{width:180px;animation:none}
 #splash.out{opacity:0;transform:scale(1.04);pointer-events:none}
 .sp-in{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;padding:24px}
 #sp-logo{width:120px;background:#fff;border-radius:22px;padding:10px;box-shadow:0 14px 40px rgba(0,0,0,.35);animation:spLogo .9s cubic-bezier(.2,.9,.3,1.2) both}

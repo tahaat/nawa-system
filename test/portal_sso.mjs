@@ -10,7 +10,7 @@ ok((await hr('PUT', '/api/naseej/access', { email: 't@nawaculture.org', role: 'a
 ok((await hr('PUT', '/api/naseej/access', { email: 's@nawaculture.org', role: 'facilitator', assignments: [{ project: 7, center: 2 }] })).s === 200, 'البوابة: منح منشطة بتكليف');
 const { g, r, cookie } = await enter();
 ok(g.s === 200 && g.j.url.startsWith(N + '/sso?t='), 'التذكرة تشير إلى نسيج');
-ok(r.status === 302 && r.headers.get('location') === '/' && /^__Host-naseej=[a-f0-9]{64}$/.test(cookie), 'الدخول: 302 + كوكي جلسة');
+ok(r.status === 302 && r.headers.get('location') === '/#from=portal' && /^__Host-naseej=[a-f0-9]{64}$/.test(cookie), 'الدخول: 302 + كوكي جلسة');
 ok(/HttpOnly/.test(r.headers.get('set-cookie')) && /Secure/.test(r.headers.get('set-cookie')) && /SameSite=Lax/.test(r.headers.get('set-cookie')), 'الكوكي HttpOnly/Secure/SameSite');
 ok((await fetch(g.j.url, { redirect: 'manual' })).status === 401, 'التذكرة لا تُستعمل مرتين');
 const t = new URL(g.j.url).searchParams.get('t'); const forged = t.slice(0, -4) + (t.endsWith('AAAA') ? 'BBBB' : 'AAAA');

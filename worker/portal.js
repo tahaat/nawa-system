@@ -136,7 +136,7 @@ export async function handleSso(req, env, ctx) {
   ]);
   const last = Date.parse((await kvGet(env, 'dir_at')) || 0) || 0;
   if (now - last > SYNC_STALE_MS && ctx?.waitUntil) ctx.waitUntil(syncDirectory(env).catch((e) => console.error('dir sync', e)));
-  return new Response(null, { status: 302, headers: { location: '/', 'set-cookie': cookie(token, SESSION_SECONDS), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+  return new Response(null, { status: 302, headers: { location: '/#from=portal', 'set-cookie': cookie(token, SESSION_SECONDS), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
 }
 
 // ===== الدليل
