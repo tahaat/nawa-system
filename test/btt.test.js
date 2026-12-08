@@ -49,3 +49,8 @@ test('تنبيهات التحقق: نشاط بلا تصنيف/نوع، وطفل 
   assert.ok(v.some((i) => i.code === 'P04' && i.ref === 'dr')); assert.ok(!v.some((i) => i.code === 'P04' && i.ref === 'm1'));
   assert.ok(v.some((i) => i.code === 'B09' && i.ref === 'k2')); assert.ok(!v.some((i) => i.code === 'B09' && i.ref === 'k1'));
 });
+
+test('مقام الطفل في النشاط المقسوم لمجموعات = جلسات مجموعته', () => {
+  const d = bttMonthly(mk(), 'p1', { center: 'c1' }), r = d.rows.find((x) => x.b.id === 'k1'), i = d.cols.findIndex((c) => c.activityId === 'm2');
+  assert.equal(d.cols[i].executed, 2); assert.equal(r.den[i], 1); assert.equal(r.den[d.cols.findIndex((c) => c.activityId === 'm1')], 2);
+});

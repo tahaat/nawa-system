@@ -458,7 +458,7 @@ th.ck,td.ck{width:28px;text-align:center}tr.selr td{background:rgba(230,169,1,.1
 .mtab tr th.mm,.mtab tr th.mb{background:#A21008;color:#fff}
 .mtab th.ml,.mtab td.ml{color:var(--accent);font-weight:700;text-align:start;min-width:58px}
 .mtab th.mx{font-weight:800;font-size:1.05em}
-.mtab th.ma{white-space:normal;width:64px;min-width:52px;max-width:72px;vertical-align:bottom;font-weight:600;overflow-wrap:anywhere}
+.mtab th.ma{white-space:normal;width:84px;min-width:70px;max-width:96px;vertical-align:bottom;font-weight:600;overflow-wrap:break-word;word-break:normal;hyphens:none}
 .mtab .b-name{text-align:start;min-width:120px;max-width:170px;overflow:hidden;text-overflow:ellipsis}.mtab .b-name button{white-space:nowrap}
 .mtab .b-num{min-width:24px;color:rgba(127,127,127,.9)}
 .mtab .sx{position:sticky;background:var(--card);z-index:1}.mtab thead .sx{z-index:4}
@@ -475,3 +475,4 @@ th.ck,td.ck{width:28px;text-align:center}tr.selr td{background:rgba(230,169,1,.1
 .mtab th:hover .mx-x,.mx-x:focus-visible{opacity:.85}.mx-x:hover{opacity:1;background:#c62828;color:#fff}
 @media (hover:none){.mx-x{opacity:.6}}
 .mhc{background:var(--gold);color:#000;border-radius:10px;padding:0 6px;font-size:.8em;margin-inline-start:4px}
+.mscope select{max-width:360px}

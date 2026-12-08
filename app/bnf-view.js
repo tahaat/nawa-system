@@ -210,7 +210,7 @@ function paintTable() {
   const span = (arr, fn) => { const out = []; for (const x of arr) { const k = fn(x); const l = out[out.length - 1]; if (l && l.k === k) l.n++; else out.push({ k, n: 1, x }); } return out; };
   // التزام الطفل ضمن الأعمدة الظاهرة: أنشطته فقط (التي حضرها مرة على الأقل في الجدول)
   const stat = (r) => { const mine = new Set(d.cols.map((c, i) => (r.cells[i] ? c.activityId : null)).filter(Boolean)); let a = 0, x = 0;
-    for (const [c, i] of keep) if (mine.has(c.activityId)) { a += r.cells[i]; x += c.executed; }
+    for (const [c, i] of keep) if (mine.has(c.activityId)) { a += r.cells[i]; x += r.den[i]; }
     const mt = months.map((m) => keep.reduce((s, [c, i]) => s + (c.month === m ? r.cells[i] : 0), 0)); return { pct: x ? a / x : null, mt }; };
   const q = (f.q || '').trim();
   const rows = d.rows.map((r) => ({ r, s: stat(r) })).filter(({ r, s }) => { const b = r.b;
@@ -234,7 +234,7 @@ function paintTable() {
     dis: (b) => (b.disability ? 'نعم' : 'لا'), dtype: (b) => esc(b.disabilityType || ''), st: (b) => esc(b.status || '—'), prev: (b) => esc(b.previous || '—') };
   const miss = (k, b) => (k === 'st' && !b.status) || (k === 'prev' && !b.previous);
   const body = rows.map(({ r, s }, n) => `<tr>${base.map(([k]) => `<td class="b-${k}${miss(k, r.b) ? ' miss' : ''}">${cell[k](r.b, n)}</td>`).join('')}<td class="ml">${s.pct == null ? '' : `<span class="${s.pct < 0.75 ? 'lowt' : 'okt'}">${Math.round(s.pct * 100)}%</span>`}</td>`
-    + keep.map(([c, i]) => { const v = r.cells[i]; return `<td class="mc ${v ? (v / c.executed < 0.5 ? 'low' : 'ok') : 'z'}" data-act="bMoCell" data-id="${r.b.id}" data-m="${c.month}" title="${esc(c.name)} — ${monthName(c.month)}: حضر ${v} من ${c.executed}">${v || ''}</td>`; }).join('')
+    + keep.map(([c, i]) => { const v = r.cells[i], n = r.den[i]; return `<td class="mc ${v ? (v / n < 0.5 ? 'low' : 'ok') : 'z'}" data-act="bMoCell" data-id="${r.b.id}" data-m="${c.month}" title="${esc(c.name)} — ${monthName(c.month)}: حضر ${v} من ${n}${n !== c.executed ? ' (جلسات مجموعته)' : ''}">${v || ''}</td>`; }).join('')
     + (tot ? s.mt.map((v) => `<td class="mt${v ? '' : ' zt'}">${v}</td>`).join('') : '') + '</tr>').join('');
   e.innerHTML = `<div class="small mcount">يظهر <b>${rows.length}</b> من ${d.rows.length} طفل · ${keep.length} عمود نشاط في ${months.length} شهر${noCat ? ` · <b class="warnt">${noCat} عمود بلا تصنيف أو نوع</b>` : ''}${noSt ? ` · <b class="warnt">${noSt} طفل بلا «الحالة» أو «مشارك سابق»</b>` : ''}</div>
   <div class="tw mtw"><table class="mtab"><thead>${head.join('')}</thead><tbody>${body || `<tr><td colspan="${base.length + 1 + keep.length + (tot ? months.length : 0)}" class="small">لا أطفال مطابقون للفلاتر.</td></tr>`}</tbody></table></div>
