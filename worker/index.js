@@ -179,8 +179,9 @@ export default {
     if (url.pathname.startsWith('/api/')) return api(req, env, url);
     // فتح الصفحة بلا جلسة (ولا Access أمام النظام): الدخول من البوابة
     if ((url.pathname === '/' || url.pathname === '/index.html') && portalOn(env) && !req.headers.get('cf-access-jwt-assertion') && !env.DEV_EMAIL && !(await sessionEmail(req, env))) return Response.redirect(PORTAL(env) + '/#/naseej', 302);
+    // الملف مبنيّ بعلاماته (NAWA_SERVER=1 + PREBUILT_META): يُخدَّم كما هو، فيعمل «لم يتغير» (304) ولا يُعاد تنزيل 3 ميغابايت في كل فتح.
     const res = await env.ASSETS.fetch(req);
-    if ((url.pathname === '/' || url.pathname === '/index.html') && (res.headers.get('content-type') || '').includes('text/html')) {
+    if (!env.PREBUILT_META && (url.pathname === '/' || url.pathname === '/index.html') && res.status === 200 && (res.headers.get('content-type') || '').includes('text/html')) {
       return new HTMLRewriter().on('head', { element(e) { e.prepend('<meta name="nawa-server" content="1"><meta name="nawa-access" content="1">', { html: true }); } }).transform(new Response(res.body, { status: res.status, headers: { ...Object.fromEntries(res.headers), 'cache-control': 'no-cache' } }));
     }
     return res;
