@@ -192,7 +192,7 @@ function paintMonthly() {
     ${sel('prev', [['', 'مشارك سابق: الكل'], ['نعم', 'مشارك سابق: نعم'], ['لا', 'مشارك سابق: لا'], ['-', 'غير محدد']])}
     ${sel('dis', [['', 'الإعاقة: الكل'], ['1', 'ذوو إعاقة'], ['0', 'بلا إعاقة']])}
     ${sel('att', [['', 'الحضور: الكل'], ['gap', 'غاب شهرًا كاملًا'], ['50', 'التزام أقل من 50%'], ['75', 'التزام أقل من 75%'], ['full', 'التزام كامل 100%']])}
-    <details class="mcols"><summary class="sec">الأعمدة</summary><div class="mpop">
+    <details class="mcols"><summary class="sec">الأعمدة${H.size ? ` <span class="mhc">${H.size} مخفي</span>` : ''}</summary><div class="mpop">
       <b>البيانات الأساسية</b>${BASE.filter(([k]) => k !== 'name').map(([k, t]) => ck(k, t)).join('')}
       <b>صفوف الرأس</b>${HROWS.map(([k, t]) => ck(k, t)).join('')}
       <b>الأشهر</b>${mo.d.months.map((m) => ck('m:' + m, monthName(m))).join('')}${ck('tot', 'مجموع حضور الطفل بالشهر')}
@@ -221,13 +221,14 @@ function paintTable() {
     if (/^\d+$/.test(f.att || '') && !(s.pct != null && s.pct < +f.att / 100)) return false; return true; });
   const noCat = keep.filter(([c]) => !c.cat || !c.nature).length, noSt = d.rows.filter((r) => !r.b.status || !r.b.previous).length;
   const R = 1 + hr.length + 1; // الشهر + صفوف الرأس الظاهرة + المنفَّذ
-  const lab = (t) => `<th class="ml">${t}</th>`;
-  const head = [`<tr>${base.length ? `<th colspan="${base.length}" rowspan="${R}" class="mb">البيانات الأساسية</th>` : ''}${lab('الشهر')}${span(keep, ([c]) => c.month).map((g) => `<th colspan="${g.n}" class="mm">${monthName(g.k)}</th>`).join('')}${tot ? `<th colspan="${months.length}" rowspan="${R}" class="mm mtot">مجموع الطفل بالشهر</th>` : ''}</tr>`];
-  if (hr.includes('cat')) head.push(`<tr>${lab('التصنيف')}${span(keep, ([c]) => c.month + '|' + c.cat).map((g) => `<th colspan="${g.n}" class="${g.x[0].cat ? '' : 'miss'}">${esc(g.x[0].cat || '؟')}</th>`).join('')}</tr>`);
-  if (hr.includes('nat')) head.push(`<tr>${lab('النوع')}${keep.map(([c]) => `<th class="${c.nature ? '' : 'miss'}">${esc(c.nature || '؟')}</th>`).join('')}</tr>`);
+  const X = (k, t) => `<button type="button" class="mx-x" data-act="bMoHide" data-k="${k}" title="إخفاء «${esc(t)}» (تُعاد من قائمة الأعمدة)" aria-label="إخفاء ${esc(t)}">×</button>`;
+  const lab = (t, k) => `<th class="ml">${t}${k ? X(k, t) : ''}</th>`;
+  const head = [`<tr>${base.length ? `<th colspan="${base.length}" rowspan="${R}" class="mb">البيانات الأساسية</th>` : ''}${lab('الشهر')}${span(keep, ([c]) => c.month).map((g) => `<th colspan="${g.n}" class="mm">${monthName(g.k)}${X('m:' + g.k, monthName(g.k))}</th>`).join('')}${tot ? `<th colspan="${months.length}" rowspan="${R}" class="mm mtot">مجموع الطفل بالشهر${X('tot', 'مجموع الطفل بالشهر')}</th>` : ''}</tr>`];
+  if (hr.includes('cat')) head.push(`<tr>${lab('التصنيف', 'cat')}${span(keep, ([c]) => c.month + '|' + c.cat).map((g) => `<th colspan="${g.n}" class="${g.x[0].cat ? '' : 'miss'}">${esc(g.x[0].cat || '؟')}</th>`).join('')}</tr>`);
+  if (hr.includes('nat')) head.push(`<tr>${lab('النوع', 'nat')}${keep.map(([c]) => `<th class="${c.nature ? '' : 'miss'}">${esc(c.nature || '؟')}</th>`).join('')}</tr>`);
   head.push(`<tr>${lab('المنفَّذ')}${keep.map(([c]) => `<th class="mx" ${c.groups.length > 1 ? `title="${esc(c.groups.map(([g, n]) => `مجموعة ${g}: ${n}`).join(' · '))}"` : ''}>${c.executed}${c.groups.length > 1 ? '<sup>*</sup>' : ''}</th>`).join('')}</tr>`);
-  if (hr.includes('sub')) head.splice(head.length - 1, 0, `<tr>${lab('المادة')}${span(keep, ([c]) => c.month + '|' + (c.subject || '#' + c.activityId)).map((g) => `<th colspan="${g.n}">${esc(g.x[0].subject)}</th>`).join('')}</tr>`);
-  head.push(`<tr class="mh">${base.map(([k, t]) => `<th class="b-${k}">${t}</th>`).join('')}${lab('النشاط')}${keep.map(([c]) => `<th class="ma" title="${esc(c.name)}">${esc(c.name)}</th>`).join('')}${tot ? months.map((m) => `<th class="mt">${esc(monthName(m).split(' ')[0])}</th>`).join('') : ''}</tr>`);
+  if (hr.includes('sub')) head.splice(head.length - 1, 0, `<tr>${lab('المادة', 'sub')}${span(keep, ([c]) => c.month + '|' + (c.subject || '#' + c.activityId)).map((g) => `<th colspan="${g.n}">${esc(g.x[0].subject)}</th>`).join('')}</tr>`);
+  head.push(`<tr class="mh">${base.map(([k, t]) => `<th class="b-${k}">${t}${k === 'name' ? '' : X(k, t)}</th>`).join('')}${lab('النشاط')}${keep.map(([c]) => `<th class="ma" title="${esc(c.name)}">${esc(c.name)}</th>`).join('')}${tot ? months.map((m) => `<th class="mt">${esc(monthName(m).split(' ')[0])}</th>`).join('') : ''}</tr>`);
   const today = iso(new Date());
   const cell = { num: (b, n) => n + 1, name: (b) => `<button class="lnk" data-act="bMoKid" data-id="${b.id}" title="${esc(b.name)}">${esc(b.name)}</button>`, age: (b) => ageAt(b, today) ?? '', sex: (b) => (b.sex === 'M' ? 'ذكر' : 'أنثى'),
     dis: (b) => (b.disability ? 'نعم' : 'لا'), dtype: (b) => esc(b.disabilityType || ''), st: (b) => esc(b.status || '—'), prev: (b) => esc(b.previous || '—') };
@@ -335,6 +336,7 @@ export function bnfActions({ toast, ask, save, rerender, dl }) {
     },
     bAttsClose() { $('#attmodal')?.remove(); },
     bTab(t) { st.tab = t.dataset.t; vBnf(); },
+    bMoHide(t) { hidden().add(t.dataset.k); saveHide(); paintMonthly(); },
     bMoClear() { mo.f = {}; paintMonthly(); },
     bMoShowAll() { hidden().clear(); saveHide(); paintMonthly(); },
     async bMoX() { const p = ctx.db.projects.find((x) => x.id === mo.p); if (!p) return; const { exportBTT } = await import('../core/xlsx-export.js'); dl(await exportBTT(ctx.db, p.id), `BTT_${p.name}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); },

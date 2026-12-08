@@ -470,3 +470,8 @@ th.ck,td.ck{width:28px;text-align:center}tr.selr td{background:rgba(230,169,1,.1
 .mtab .miss{color:#b26a00;background:rgba(230,169,1,.12)}.warnt{color:#b26a00}
 .lowt{color:#c62828}.okt{color:#2e7d32}
 .mnote{margin-top:6px}
+.mtab th{position:relative}
+.mx-x{all:unset;cursor:pointer;display:inline-grid;place-items:center;width:14px;height:14px;margin-inline-start:4px;border-radius:50%;font-size:11px;line-height:1;opacity:0;vertical-align:middle;color:inherit;background:rgba(127,127,127,.18);transition:opacity .15s}
+.mtab th:hover .mx-x,.mx-x:focus-visible{opacity:.85}.mx-x:hover{opacity:1;background:#c62828;color:#fff}
+@media (hover:none){.mx-x{opacity:.6}}
+.mhc{background:var(--gold);color:#000;border-radius:10px;padding:0 6px;font-size:.8em;margin-inline-start:4px}
