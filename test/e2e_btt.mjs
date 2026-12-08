@@ -22,7 +22,7 @@ await pg.click('[data-act=bTab][data-t=m]'); await pg.waitForTimeout(300);
 log('تبويب BTT الشهري', (await pg.locator('.mtab').count()) === 1);
 log('شهرا أكتوبر ونوفمبر', (await pg.locator('.mtab th.mm', { hasText: 'أكتوبر 2026' }).count()) === 1 && (await pg.locator('.mtab th.mm', { hasText: 'نوفمبر 2026' }).count()) === 1);
 log('المنفَّذ لرياضيات أكتوبر = 2', (await pg.locator('.mtab th.mx').allInnerTexts()).includes('2'));
-await pg.fill('[data-mf=q]', 'رقم 1'); await pg.waitForTimeout(100); log('البحث بالاسم', (await pg.locator('.mtab tbody tr').count()) === 1 && (await pg.locator('[data-mf=q]').evaluate((x) => x === document.activeElement)));
+await pg.fill('[data-mf=q]', 'رقم 1'); await pg.waitForTimeout(350); log('البحث بالاسم', (await pg.locator('.mtab tbody tr').count()) === 1 && (await pg.locator('[data-mf=q]').evaluate((x) => x === document.activeElement)));
 await pg.click('[data-act=bMoClear]'); await pg.selectOption('[data-mf=sex]', 'M'); await pg.waitForTimeout(100); log('فلتر الجنس', (await pg.locator('.mtab tbody tr').count()) === 1);
 await pg.selectOption('[data-mf=sex]', ''); await pg.selectOption('[data-mf=att]', 'gap'); await pg.waitForTimeout(100); log('فلتر غاب شهرًا', (await pg.locator('.mtab tbody tr').count()) === 1);
 await pg.selectOption('[data-mf=att]', '');
