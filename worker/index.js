@@ -189,7 +189,7 @@ export default {
       const tag = env.BUILD_ID ? `"${env.BUILD_ID}"` : res.headers.get('etag'); // رقم النشر: يتغير الملف بتغيره فقط
       if (tag && (res.status === 200 || res.status === 304)) {
         const weak = tag.startsWith('W/') ? tag : `W/${tag}`, inm = (req.headers.get('if-none-match') || '').split(',').map((x) => x.trim().replace(/^W\//, ''));
-        const h = new Headers(res.headers); h.set('etag', weak); h.set('cache-control', 'no-cache');
+        const h = new Headers(res.headers); h.set('etag', weak); h.set('cache-control', 'no-cache'); if (env.BUILD_ID) h.set('x-build', env.BUILD_ID); // ضغط Cloudflare قد يُسقط etag؛ x-build يصل دائمًا
         if (inm.includes(tag.replace(/^W\//, ''))) { h.delete('content-length'); h.delete('content-type'); return new Response(null, { status: 304, headers: h }); }
         return new Response(res.body, { status: res.status, headers: h });
       }

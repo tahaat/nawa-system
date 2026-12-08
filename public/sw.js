@@ -9,10 +9,12 @@ self.addEventListener('fetch', (e) => {
   // الواجهة: المخزّنة فورًا إن وُجدت، وتُحدَّث في الخلفية للفتح التالي (فتح سريع حتى على إنترنت بطيء)
   if (r.mode === 'navigate') {
     e.respondWith(caches.open(CACHE).then(async (c) => {
-      const hit = await c.match('./index.html');
-      const net = fetch(r, { cache: 'no-cache' }).then((res) => { if (res.ok && res.type === 'basic' && !res.redirected) c.put('./index.html', res.clone()); return res; });
+      const hit = await c.match('./index.html'), b = hit?.headers.get('x-build');
+      // تحديث في الخلفية: نسأل «هل تغيّر؟» برقم النسخة المخزّنة، فلا يُنزَّل الملف (3 ميغابايت) إلا إن تغيّر فعلًا
+      const net = fetch(new Request(r.url, { credentials: 'same-origin', redirect: 'manual', cache: 'no-store', headers: b ? { 'if-none-match': `W/"${b}"` } : {} }))
+        .then((res) => { if (res.status === 200 && res.type === 'basic') c.put('./index.html', res.clone()); return res; });
       if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
-      return net.catch(() => Response.error());
+      return fetch(r).catch(() => Response.error());
     }));
     return;
   }
