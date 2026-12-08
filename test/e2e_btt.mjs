@@ -21,7 +21,15 @@ const sts = await pg.evaluate(() => window.__nawa.db.beneficiaries.filter((b) =>
 await pg.click('[data-act=bTab][data-t=m]'); await pg.waitForTimeout(300);
 log('تبويب BTT الشهري', (await pg.locator('.mtab').count()) === 1);
 log('شهرا أكتوبر ونوفمبر', (await pg.locator('.mtab th.mm', { hasText: 'أكتوبر 2026' }).count()) === 1 && (await pg.locator('.mtab th.mm', { hasText: 'نوفمبر 2026' }).count()) === 1);
-log('المنفَّذ لرياضيات أكتوبر = 2', (await pg.locator('.mtab tr').nth(3).locator('th.mx').allInnerTexts()).includes('2'));
+log('المنفَّذ لرياضيات أكتوبر = 2', (await pg.locator('.mtab th.mx').allInnerTexts()).includes('2'));
+await pg.fill('[data-mf=q]', 'رقم 1'); await pg.waitForTimeout(100); log('البحث بالاسم', (await pg.locator('.mtab tbody tr').count()) === 1 && (await pg.locator('[data-mf=q]').evaluate((x) => x === document.activeElement)));
+await pg.click('[data-act=bMoClear]'); await pg.selectOption('[data-mf=sex]', 'M'); await pg.waitForTimeout(100); log('فلتر الجنس', (await pg.locator('.mtab tbody tr').count()) === 1);
+await pg.selectOption('[data-mf=sex]', ''); await pg.selectOption('[data-mf=att]', 'gap'); await pg.waitForTimeout(100); log('فلتر غاب شهرًا', (await pg.locator('.mtab tbody tr').count()) === 1);
+await pg.selectOption('[data-mf=att]', '');
+await pg.click('.mcols summary'); await pg.uncheck('[data-mh=dtype]'); await pg.uncheck('[data-mh="m:2026-11"]'); await pg.waitForTimeout(100);
+log('إخفاء عمود وشهر', (await pg.locator('.mtab th.b-dtype').count()) === 0 && (await pg.locator('.mtab th.mm', { hasText: 'نوفمبر 2026' }).count()) === 0);
+await pg.check('[data-mh="m:2026-11"]'); await pg.click('.mcols summary');
+const tops = await pg.locator('.mtab thead tr').evaluateAll((rs) => rs.map((r) => r.cells[r.cells.length - 1].style.top)); log('تثبيت الرؤوس بالقياس', tops[0] === '0px' && parseFloat(tops[1]) > 10);
 await pg.screenshot({ path: process.env.SHOT || '/tmp/btt.png' });
 await pg.click('.mtab td.mc >> nth=1'); await pg.waitForTimeout(200); log('الخانة تفتح تقرير الطفل بالشهر', (await pg.locator('#attmodal .mcur').innerText()).includes('2026'));
 await pg.click('[data-act=bAttsClose]');

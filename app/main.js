@@ -580,4 +580,4 @@ window.addEventListener('online', () => sync.cfg.auto && doSync());
 window.addEventListener('nawa:drafts', () => nav());
 document.addEventListener('visibilitychange', () => { if (document.hidden) autoAll(false); }); window.addEventListener('pagehide', () => autoAll(false));
 let st; document.addEventListener('change', () => { clearTimeout(st); st = setTimeout(() => sync.cfg.auto && doSync(), 4000); });
-window.__nawa = { db, ui, go, sync, charts: () => charts, useHandle: async (h) => { sync.handle = h; fsync = null; await saveHandle(h); } };
+window.__nawa = { db, ui, go, sync, save, charts: () => charts, useHandle: async (h) => { sync.handle = h; fsync = null; await saveHandle(h); } };

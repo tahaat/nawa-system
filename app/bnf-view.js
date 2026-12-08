@@ -157,15 +157,20 @@ function enrModal(id) {
   openAtts(`<div class="modal-h"><h3>مشاريع: ${esc(b.name)}</h3><button class="sec" data-act="bAttsClose">إغلاق</button></div><p class="small">يمكن للمستفيد أن يكون في أكثر من مشروع بنفس الوقت. إنهاء الانتماء يُبقي سجل حضوره السابق ولا يحذف شيئًا.</p><div class="tw"><table><tr><th>المشروع</th><th>الحالة</th><th></th></tr>${rows || '<tr><td colspan="3">لا مشاريع</td></tr>'}</table></div>`);
 }
 // ---- BTT الشهري (النموذج المعتمد): أشهر × أنشطة، لمركز واحد ----
-const mo = { p: '', c: '', from: '', to: '', cat: '' };
+const mo = { p: '', c: '', from: '', to: '', cat: '', f: {}, d: null, hide: null };
+const HKEY = 'nawa.btt.hide';
+const hidden = () => { if (!mo.hide) { try { mo.hide = new Set(JSON.parse(localStorage.getItem(HKEY) || '[]')); } catch { mo.hide = new Set(); } } return mo.hide; };
+const saveHide = () => { try { localStorage.setItem(HKEY, JSON.stringify([...mo.hide])); } catch { /* تفضيل عرض فقط */ } };
+const BASE = [['num', '#'], ['name', 'الاسم'], ['age', 'العمر'], ['sex', 'الجنس'], ['dis', 'إعاقة'], ['dtype', 'نوع الإعاقة'], ['st', 'الحالة'], ['prev', 'مشارك سابق']];
+const HROWS = [['cat', 'التصنيف'], ['nat', 'النوع'], ['sub', 'المادة']];
 function monthlyCard() {
   const db = ctx.db; if (!mo.p || !db.projects.some((p) => p.id === mo.p)) mo.p = ctx.ui?.projectId && db.projects.some((p) => p.id === ctx.ui.projectId) ? ctx.ui.projectId : db.projects[0]?.id || '';
   const p = db.projects.find((x) => x.id === mo.p), cs = p ? projectCenters(db, p.id) : [], cn = new Map(db.centers.map((c) => [c.id, c.name]));
   if (!cs.includes(mo.c)) mo.c = cs[0] || '';
   const o = (v, t, on) => `<option value="${esc(v)}" ${on ? 'selected' : ''}>${esc(t)}</option>`;
-  return `<div class="card"><h2>BTT الشهري — حضور كل طفل لكل نشاط في كل شهر</h2>
-  <p class="small">بنفس النموذج المعتمد: فوق كل نشاط تصنيفه وطبيعته وعدد ما نُفِّذ منه في الشهر في هذا المركز، وفي الخلية عدد اللقاءات التي حضرها الطفل. اضغط أي خانة لتقرير الطفل في ذلك الشهر. يُحسب لكل مركز على حدة لأن «المنفَّذ» لا يصدق إلا داخل المركز.</p>
-  <div class="row"><label>المشروع<select id="mo-p">${db.projects.map((x) => o(x.id, x.name, x.id === mo.p)).join('')}</select></label>
+  return `<div class="card mcard"><h2>BTT الشهري — حضور كل طفل لكل نشاط في كل شهر</h2>
+  <p class="small">بنفس النموذج المعتمد، لكل مركز على حدة. الخلية = لقاءات حضرها الطفل من «إجمالي المنفَّذ» فوقها. اضغط أي خانة لتقرير الطفل في ذلك الشهر.</p>
+  <div class="row mscope"><label>المشروع<select id="mo-p">${db.projects.map((x) => o(x.id, x.name, x.id === mo.p)).join('')}</select></label>
   <label>المركز<select id="mo-c">${cs.map((c) => o(c, cn.get(c) || c, c === mo.c)).join('') || '<option value="">لا جلسات</option>'}</select></label>
   <label>من شهر<input type="month" id="mo-from" value="${mo.from}"></label><label>إلى شهر<input type="month" id="mo-to" value="${mo.to}"></label>
   <label>التصنيف<select id="mo-cat">${o('', 'الكل', !mo.cat)}${(p ? catsOf(p) : []).map((x) => o(x, x, x === mo.cat)).join('')}${o('-', 'بلا تصنيف', mo.cat === '-')}</select></label>
@@ -176,26 +181,72 @@ function paintMonthly() {
   const e = $('#mores'); if (!e) return; const db = ctx.db;
   for (const [id, k] of [['mo-p', 'p'], ['mo-c', 'c'], ['mo-from', 'from'], ['mo-to', 'to'], ['mo-cat', 'cat']]) $('#' + id)?.addEventListener('change', (ev) => { mo[k] = ev.target.value; if (k === 'p') { mo.c = ''; if (ctx.ui) ctx.ui.projectId = mo.p; } k === 'p' || k === 'cat' ? vBnf() : paintMonthly(); });
   if (!mo.p || !mo.c) { e.innerHTML = '<p class="small">لا جلسات مسجلة لهذا المشروع بعد.</p>'; return; }
-  const d = bttMonthly(db, mo.p, { center: mo.c, from: mo.from ? mo.from + '-01' : '', to: mo.to ? lastDay(mo.to) : '' });
-  const keep = d.cols.map((c, i) => [c, i]).filter(([c]) => !mo.cat || (mo.cat === '-' ? !c.cat : c.cat === mo.cat));
-  if (!keep.length) { e.innerHTML = '<p class="small">لا أنشطة منفذة ضمن هذه المعايير.</p>'; return; }
-  const months = d.months.filter((m) => keep.some(([c]) => c.month === m));
-  const span = (arr, f) => { const out = []; for (const x of arr) { const k = f(x); const l = out[out.length - 1]; if (l && l.k === k) l.n++; else out.push({ k, n: 1, x }); } return out; };
-  const noCat = keep.filter(([c]) => !c.cat).length, BH = ['#', 'الاسم', 'العمر', 'الجنس', 'هل يوجد إعاقة', 'نوع الإعاقة', 'الحالة', 'مشارك سابق'];
-  const h1 = `<tr><th colspan="${BH.length}" rowspan="5" class="mb">البيانات الأساسية</th><th class="ml">الشهر</th>${span(keep, ([c]) => c.month).map((g) => `<th colspan="${g.n}" class="mm">${monthName(g.k)}</th>`).join('')}<th colspan="${months.length}" rowspan="5" class="mm mtot">مجموع حضور الطفل بالشهر</th></tr>`;
-  const h2 = `<tr><th class="ml">التصنيف</th>${keep.map(([c]) => `<th class="${c.cat ? '' : 'miss'}">${esc(c.cat || '؟')}</th>`).join('')}</tr>`;
-  const h3 = `<tr><th class="ml">النوع</th>${keep.map(([c]) => `<th class="${c.nature ? '' : 'miss'}">${esc(c.nature || '؟')}</th>`).join('')}</tr>`;
-  const h4 = `<tr><th class="ml">إجمالي المنفَّذ</th>${keep.map(([c]) => `<th class="mx" ${c.groups.length > 1 ? `title="${esc(c.groups.map(([g, n]) => `مجموعة ${g}: ${n}`).join(' · '))}"` : ''}>${c.executed}${c.groups.length > 1 ? '<sup>*</sup>' : ''}</th>`).join('')}</tr>`;
-  const h5 = `<tr><th class="ml">المادة</th>${span(keep, ([c]) => c.month + '|' + (c.subject || '#' + c.activityId)).map((g) => `<th colspan="${g.n}">${esc(g.x[0].subject)}</th>`).join('')}</tr>`;
-  const h6 = `<tr>${BH.map((t, i) => `<th class="${i === 1 ? 'mn' : ''}">${t}</th>`).join('')}<th class="ml">اسم النشاط</th>${keep.map(([c]) => `<th class="ma">${esc(c.name)}</th>`).join('')}${months.map((m) => `<th>${esc(monthName(m).split(' ')[0])}</th>`).join('')}</tr>`;
+  mo.d = bttMonthly(db, mo.p, { center: mo.c, from: mo.from ? mo.from + '-01' : '', to: mo.to ? lastDay(mo.to) : '' });
+  const f = mo.f;
+  const sel = (k, opts) => `<select data-mf="${k}">${opts.map(([v, t]) => `<option value="${v}" ${(f[k] || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  const H = hidden(), ck = (k, t) => `<label class="mck"><input type="checkbox" data-mh="${k}" ${H.has(k) ? '' : 'checked'}> ${esc(t)}</label>`;
+  e.innerHTML = `<div class="mtools">
+    <input type="search" data-mf="q" placeholder="بحث بالاسم…" value="${esc(f.q || '')}" aria-label="بحث بالاسم">
+    ${sel('sex', [['', 'الجنس: الكل'], ['F', 'أنثى'], ['M', 'ذكر']])}
+    ${sel('st', [['', 'الحالة: الكل'], ...BST.map((x) => [x, x]), ['-', 'غير محددة']])}
+    ${sel('prev', [['', 'مشارك سابق: الكل'], ['نعم', 'مشارك سابق: نعم'], ['لا', 'مشارك سابق: لا'], ['-', 'غير محدد']])}
+    ${sel('dis', [['', 'الإعاقة: الكل'], ['1', 'ذوو إعاقة'], ['0', 'بلا إعاقة']])}
+    ${sel('att', [['', 'الحضور: الكل'], ['gap', 'غاب شهرًا كاملًا'], ['50', 'التزام أقل من 50%'], ['75', 'التزام أقل من 75%'], ['full', 'التزام كامل 100%']])}
+    <details class="mcols"><summary class="sec">الأعمدة</summary><div class="mpop">
+      <b>البيانات الأساسية</b>${BASE.filter(([k]) => k !== 'name').map(([k, t]) => ck(k, t)).join('')}
+      <b>صفوف الرأس</b>${HROWS.map(([k, t]) => ck(k, t)).join('')}
+      <b>الأشهر</b>${mo.d.months.map((m) => ck('m:' + m, monthName(m))).join('')}${ck('tot', 'مجموع حضور الطفل بالشهر')}
+      <button type="button" class="sec" data-act="bMoShowAll">إظهار الكل</button></div></details>
+    <button type="button" class="sec" data-act="bMoClear" title="مسح البحث والفلاتر">مسح</button></div><div id="motab"></div>`;
+  e.querySelectorAll('[data-mf]').forEach((x) => x.addEventListener(x.type === 'search' ? 'input' : 'change', () => { f[x.dataset.mf] = x.value; paintTable(); }));
+  e.querySelectorAll('[data-mh]').forEach((x) => x.addEventListener('change', () => { x.checked ? H.delete(x.dataset.mh) : H.add(x.dataset.mh); saveHide(); paintTable(); }));
+  paintTable();
+}
+function paintTable() {
+  const e = $('#motab'), d = mo.d; if (!e || !d) return; const H = hidden(), f = mo.f;
+  const keep = d.cols.map((c, i) => [c, i]).filter(([c]) => (!mo.cat || (mo.cat === '-' ? !c.cat : c.cat === mo.cat)) && !H.has('m:' + c.month));
+  if (!keep.length) { e.innerHTML = '<div class="small">لا أنشطة ظاهرة ضمن هذه المعايير (تحقق من فلتر التصنيف أو الأشهر المخفية).</div>'; return; }
+  const months = d.months.filter((m) => keep.some(([c]) => c.month === m)), base = BASE.filter(([k]) => k === 'name' || !H.has(k)), hr = HROWS.filter(([k]) => !H.has(k)).map(([k]) => k), tot = !H.has('tot');
+  const span = (arr, fn) => { const out = []; for (const x of arr) { const k = fn(x); const l = out[out.length - 1]; if (l && l.k === k) l.n++; else out.push({ k, n: 1, x }); } return out; };
+  // التزام الطفل ضمن الأعمدة الظاهرة: أنشطته فقط (التي حضرها مرة على الأقل في الجدول)
+  const stat = (r) => { const mine = new Set(d.cols.map((c, i) => (r.cells[i] ? c.activityId : null)).filter(Boolean)); let a = 0, x = 0;
+    for (const [c, i] of keep) if (mine.has(c.activityId)) { a += r.cells[i]; x += c.executed; }
+    const mt = months.map((m) => keep.reduce((s, [c, i]) => s + (c.month === m ? r.cells[i] : 0), 0)); return { pct: x ? a / x : null, mt }; };
+  const q = (f.q || '').trim();
+  const rows = d.rows.map((r) => ({ r, s: stat(r) })).filter(({ r, s }) => { const b = r.b;
+    if (q && !b.name.includes(q)) return false; if (f.sex && b.sex !== f.sex) return false;
+    if (f.st && (f.st === '-' ? b.status : b.status !== f.st)) return false; if (f.prev && (f.prev === '-' ? b.previous : b.previous !== f.prev)) return false;
+    if (f.dis && !!b.disability !== (f.dis === '1')) return false;
+    if (f.att === 'gap' && !s.mt.some((v) => v === 0)) return false; if (f.att === 'full' && s.pct !== 1) return false;
+    if (/^\d+$/.test(f.att || '') && !(s.pct != null && s.pct < +f.att / 100)) return false; return true; });
+  const noCat = keep.filter(([c]) => !c.cat || !c.nature).length, noSt = d.rows.filter((r) => !r.b.status || !r.b.previous).length;
+  const R = 1 + hr.length + 1; // الشهر + صفوف الرأس الظاهرة + المنفَّذ
+  const lab = (t) => `<th class="ml">${t}</th>`;
+  const head = [`<tr>${base.length ? `<th colspan="${base.length}" rowspan="${R}" class="mb">البيانات الأساسية</th>` : ''}${lab('الشهر')}${span(keep, ([c]) => c.month).map((g) => `<th colspan="${g.n}" class="mm">${monthName(g.k)}</th>`).join('')}${tot ? `<th colspan="${months.length}" rowspan="${R}" class="mm mtot">مجموع الطفل بالشهر</th>` : ''}</tr>`];
+  if (hr.includes('cat')) head.push(`<tr>${lab('التصنيف')}${span(keep, ([c]) => c.month + '|' + c.cat).map((g) => `<th colspan="${g.n}" class="${g.x[0].cat ? '' : 'miss'}">${esc(g.x[0].cat || '؟')}</th>`).join('')}</tr>`);
+  if (hr.includes('nat')) head.push(`<tr>${lab('النوع')}${keep.map(([c]) => `<th class="${c.nature ? '' : 'miss'}">${esc(c.nature || '؟')}</th>`).join('')}</tr>`);
+  head.push(`<tr>${lab('المنفَّذ')}${keep.map(([c]) => `<th class="mx" ${c.groups.length > 1 ? `title="${esc(c.groups.map(([g, n]) => `مجموعة ${g}: ${n}`).join(' · '))}"` : ''}>${c.executed}${c.groups.length > 1 ? '<sup>*</sup>' : ''}</th>`).join('')}</tr>`);
+  if (hr.includes('sub')) head.splice(head.length - 1, 0, `<tr>${lab('المادة')}${span(keep, ([c]) => c.month + '|' + (c.subject || '#' + c.activityId)).map((g) => `<th colspan="${g.n}">${esc(g.x[0].subject)}</th>`).join('')}</tr>`);
+  head.push(`<tr class="mh">${base.map(([k, t]) => `<th class="b-${k}">${t}</th>`).join('')}${lab('النشاط')}${keep.map(([c]) => `<th class="ma" title="${esc(c.name)}">${esc(c.name)}</th>`).join('')}${tot ? months.map((m) => `<th class="mt">${esc(monthName(m).split(' ')[0])}</th>`).join('') : ''}</tr>`);
   const today = iso(new Date());
-  const body = d.rows.map((r, n) => { const b = r.b, age = ageAt(b, today);
-    return `<tr><td>${n + 1}</td><td class="mn"><button class="lnk" data-act="bMoKid" data-id="${b.id}">${esc(b.name)}</button></td><td>${age ?? ''}</td><td>${b.sex === 'M' ? 'ذكر' : 'أنثى'}</td><td>${b.disability ? 'نعم' : 'لا'}</td><td>${esc(b.disabilityType || '')}</td><td class="${b.status ? '' : 'miss'}">${esc(b.status || '—')}</td><td class="${b.previous ? '' : 'miss'}">${esc(b.previous || '—')}</td><td></td>`
-      + keep.map(([c, i]) => { const v = r.cells[i]; return `<td class="mc ${v ? (v / c.executed < 0.5 ? 'low' : 'ok') : 'z'}" data-act="bMoCell" data-id="${b.id}" data-m="${c.month}" title="${esc(c.name)} — ${monthName(c.month)}: حضر ${v} من ${c.executed}">${v || ''}</td>`; }).join('')
-      + months.map((m) => `<td class="mt">${keep.reduce((x, [c, i]) => x + (c.month === m ? r.cells[i] : 0), 0)}</td>`).join('') + '</tr>'; }).join('');
-  const noSt = d.rows.filter((r) => !r.b.status || !r.b.previous).length;
-  e.innerHTML = `<p class="small">${d.rows.length} طفل · ${keep.length} عمود نشاط في ${months.length} شهر${noCat ? ` · <b class="warnt">${noCat} عمود بلا تصنيف أو نوع — عرّفها في شاشة المشاريع</b>` : ''}${noSt ? ` · <b class="warnt">${noSt} طفل بلا «الحالة» أو «مشارك سابق» — استعمل التعديل الجماعي في قائمة المستفيدين</b>` : ''}</p>
-  <div class="tw mtw"><table class="mtab">${h1}${h2}${h3}${h4}${h5}${h6}${body}</table></div><p class="small"><sup>*</sup> النشاط نُفِّذ بأكثر من مجموعة في الشهر؛ مرّر المؤشر لترى عدد كل مجموعة.</p>`;
+  const cell = { num: (b, n) => n + 1, name: (b) => `<button class="lnk" data-act="bMoKid" data-id="${b.id}" title="${esc(b.name)}">${esc(b.name)}</button>`, age: (b) => ageAt(b, today) ?? '', sex: (b) => (b.sex === 'M' ? 'ذكر' : 'أنثى'),
+    dis: (b) => (b.disability ? 'نعم' : 'لا'), dtype: (b) => esc(b.disabilityType || ''), st: (b) => esc(b.status || '—'), prev: (b) => esc(b.previous || '—') };
+  const miss = (k, b) => (k === 'st' && !b.status) || (k === 'prev' && !b.previous);
+  const body = rows.map(({ r, s }, n) => `<tr>${base.map(([k]) => `<td class="b-${k}${miss(k, r.b) ? ' miss' : ''}">${cell[k](r.b, n)}</td>`).join('')}<td class="ml">${s.pct == null ? '' : `<span class="${s.pct < 0.75 ? 'lowt' : 'okt'}">${Math.round(s.pct * 100)}%</span>`}</td>`
+    + keep.map(([c, i]) => { const v = r.cells[i]; return `<td class="mc ${v ? (v / c.executed < 0.5 ? 'low' : 'ok') : 'z'}" data-act="bMoCell" data-id="${r.b.id}" data-m="${c.month}" title="${esc(c.name)} — ${monthName(c.month)}: حضر ${v} من ${c.executed}">${v || ''}</td>`; }).join('')
+    + (tot ? s.mt.map((v) => `<td class="mt${v ? '' : ' zt'}">${v}</td>`).join('') : '') + '</tr>').join('');
+  e.innerHTML = `<div class="small mcount">يظهر <b>${rows.length}</b> من ${d.rows.length} طفل · ${keep.length} عمود نشاط في ${months.length} شهر${noCat ? ` · <b class="warnt">${noCat} عمود بلا تصنيف أو نوع</b>` : ''}${noSt ? ` · <b class="warnt">${noSt} طفل بلا «الحالة» أو «مشارك سابق»</b>` : ''}</div>
+  <div class="tw mtw"><table class="mtab"><thead>${head.join('')}</thead><tbody>${body || `<tr><td colspan="${base.length + 1 + keep.length + (tot ? months.length : 0)}" class="small">لا أطفال مطابقون للفلاتر.</td></tr>`}</tbody></table></div>
+  <div class="small mnote">عمود «النشاط» في صف الطفل = نسبة التزامه في الأنشطة الظاهرة التي يحضرها. <sup>*</sup> نُفِّذ بأكثر من مجموعة؛ مرّر المؤشر لترى كل مجموعة.</div>`;
+  stick(e.querySelector('.mtab'));
+}
+// تثبيت صفوف الرأس وعمودي # والاسم بقياس فعلي (ارتفاعات الصفوف تتغير مع الإخفاء والالتفاف)
+function stick(t) {
+  if (!t) return; let top = 0;
+  for (const tr of t.tHead.rows) { for (const th of tr.cells) th.style.top = top + 'px'; top += tr.getBoundingClientRect().height; }
+  const num = t.querySelector('.mh .b-num'), w = num ? num.getBoundingClientRect().width : 0;
+  t.querySelectorAll('.b-num').forEach((x) => { x.classList.add('sx'); x.style.insetInlineStart = '0px'; });
+  t.querySelectorAll('.b-name').forEach((x) => { x.classList.add('sx'); x.style.insetInlineStart = w + 'px'; });
 }
 // ---- تقرير حضور مستفيد واحد ← تفاصيل النشاط (نافذة منبثقة بطبقتين مع رجوع) ----
 const rt = { id: '', projectId: '', from: '', to: '', view: 'child', act: '', actP: '', center: '' };
@@ -284,6 +335,8 @@ export function bnfActions({ toast, ask, save, rerender, dl }) {
     },
     bAttsClose() { $('#attmodal')?.remove(); },
     bTab(t) { st.tab = t.dataset.t; vBnf(); },
+    bMoClear() { mo.f = {}; paintMonthly(); },
+    bMoShowAll() { hidden().clear(); saveHide(); paintMonthly(); },
     async bMoX() { const p = ctx.db.projects.find((x) => x.id === mo.p); if (!p) return; const { exportBTT } = await import('../core/xlsx-export.js'); dl(await exportBTT(ctx.db, p.id), `BTT_${p.name}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); },
     bMoCell(t) { const m = t.dataset.m; Object.assign(rt, { id: t.dataset.id, projectId: mo.p, from: m + '-01', to: lastDay(m), view: 'child' }); rateModal(); },
     bMoKid(t) { Object.assign(rt, { id: t.dataset.id, projectId: mo.p, from: mo.from ? mo.from + '-01' : '', to: mo.to ? lastDay(mo.to) : '', view: 'child' }); rateModal(); },
