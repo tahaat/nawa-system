@@ -8,7 +8,7 @@ import { pager } from './pager.js';
 import { context, sumCats } from '../core/aggregate.js';
 import { uniqueReach } from '../core/sessquery.js';
 import { ensureEnrollment, endEnrollment, reactivate, findEnrollment } from '../core/enroll.js';
-import { childRates, allRates, period } from '../core/attendance-rate.js';
+import { childRates, allRates, activityDetail, monthShift, periodLabel } from '../core/attendance-rate.js';
 import { putDraft, delDraft, draftsCard, newDraftId } from './drafts.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const $ = (s, r = document) => r.querySelector(s);
@@ -143,27 +143,51 @@ function enrModal(id) {
     return `<tr><td>${esc(p.name)}</td><td>${on ? '<span class="badge b-ok">نشط</span>' : e ? `<span class="badge">انتهى ${esc(e.end || '')}</span>` : '<span class="small">غير مسجَّل</span>'}</td><td>${on ? `<button class="sec" data-act="bEnrSet" data-id="${id}" data-p="${esc(p.id)}" data-do="end">إنهاء الانتماء</button>` : `<button data-act="bEnrSet" data-id="${id}" data-p="${esc(p.id)}" data-do="${e ? 'on' : 'add'}">${e ? 'إعادة تفعيل' : 'تسجيل في المشروع'}</button>`}</td></tr>`; }).join('');
   openAtts(`<div class="modal-h"><h3>مشاريع: ${esc(b.name)}</h3><button class="sec" data-act="bAttsClose">إغلاق</button></div><p class="small">يمكن للمستفيد أن يكون في أكثر من مشروع بنفس الوقت. إنهاء الانتماء يُبقي سجل حضوره السابق ولا يحذف شيئًا.</p><div class="tw"><table><tr><th>المشروع</th><th>الحالة</th><th></th></tr>${rows || '<tr><td colspan="3">لا مشاريع</td></tr>'}</table></div>`);
 }
-// ---- تقرير حضور مستفيد واحد (نافذة منبثقة) ----
-const rt = { id: '', projectId: '', from: '', to: '', q: '' };
-function rateModal() {
+// ---- تقرير حضور مستفيد واحد ← تفاصيل النشاط (نافذة منبثقة بطبقتين مع رجوع) ----
+const rt = { id: '', projectId: '', from: '', to: '', view: 'child', act: '', actP: '', center: '' };
+const nm = (m, id) => esc(m.get(id) || id || '');
+function rateBar(extra) {
+  const lab = periodLabel(rt.from, rt.to), all = !rt.from && !rt.to;
+  return `<div class="rate-bar">${extra}<label>من<input type="date" id="rt-from" value="${rt.from}"></label><label>إلى<input type="date" id="rt-to" value="${rt.to}"></label>
+  <span class="mnav"><button type="button" class="sec" data-act="bRateM" data-d="-1" title="الشهر السابق">السابق</button><button type="button" class="${lab && !all ? '' : 'sec'} mcur" data-act="bRateM" data-d="0" title="هذا الشهر">${lab && !all ? lab : 'هذا الشهر'}</button><button type="button" class="sec" data-act="bRateM" data-d="1" title="الشهر التالي">التالي</button></span>
+  <button type="button" class="${all ? '' : 'sec'}" data-act="bRateAll">كامل المدة</button></div>`;
+}
+function rateModal() { return rt.view === 'act' ? actModal() : childModal(); }
+function childModal() {
   const db = ctx.db, b = db.beneficiaries.find((x) => x.id === rt.id); if (!b) return;
   const pids = [...new Set(db.sessions.filter((s) => s.mode === 'roll' && (s.attendance || []).includes(b.id)).map((s) => s.projectId))];
   const ps = db.projects.filter((p) => pids.includes(p.id)); if (rt.projectId && !pids.includes(rt.projectId)) rt.projectId = '';
   const r = childRates(db, b.id, rt), multi = !rt.projectId && ps.length > 1, pn = new Map(db.projects.map((p) => [p.id, p.name]));
   const bar = (x) => x == null ? '—' : `<span class="rbar ${x < 75 ? 'low' : ''}"><i style="width:${x}%"></i></span> <b>${x}%</b>`;
-  const qb = (k, t) => `<button type="button" class="${rt.q === k ? '' : 'sec'}" data-act="bRateQ" data-q="${k}">${t}</button>`;
-  const row = (x, tot) => `<tr${tot ? ' class="tot"' : ''}><td>${tot ? 'الإجمالي' : esc(x.name) + (multi ? ` <span class="small">· ${esc(pn.get(x.projectId) || '')}</span>` : '')}</td><td>${x.executed}</td><td>${x.attended}</td><td>${x.absent}</td><td>${bar(x.pct)}</td></tr>`;
-  openAtts(`<div class="modal-h"><h3>الحضور والغياب: ${esc(b.name)}</h3><button class="sec" data-act="bAttsClose">إغلاق</button></div>
-  <div class="row rate-f">${ps.length > 1 ? `<label>المشروع<select id="rt-p"><option value="">كل مشاريعه</option>${ps.map((p) => `<option value="${esc(p.id)}" ${p.id === rt.projectId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>` : ''}
-  <label>من<input type="date" id="rt-from" value="${rt.from}"></label><label>إلى<input type="date" id="rt-to" value="${rt.to}"></label></div>
-  <div class="row rate-q">${qb('all', 'كامل المدة')}${qb('month', 'هذا الشهر')}${qb('prev', 'الشهر السابق')}</div>
+  const row = (x, tot) => `<tr${tot ? ' class="tot"' : ''}><td>${tot ? 'الإجمالي' : `<button class="lnk act" data-act="bRateAct" data-a="${esc(x.activityId)}" data-p="${esc(x.projectId)}" data-c="${esc(x.centerId || '')}" title="تفاصيل النشاط: لقاءاته والأطفال المنتسبون له">${esc(x.name)} ←</button>` + (multi ? ` <span class="small">· ${nm(pn, x.projectId)}</span>` : '')}</td><td>${x.executed}</td><td>${x.attended}</td><td>${x.absent}</td><td>${bar(x.pct)}</td></tr>`;
+  const sel = ps.length > 1 ? `<label>المشروع<select id="rt-p"><option value="">كل مشاريعه</option>${ps.map((p) => `<option value="${esc(p.id)}" ${p.id === rt.projectId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>` : '';
+  openAtts(`<div class="modal-h"><h3>الحضور والغياب: ${esc(b.name)}</h3><button class="sec" data-act="bAttsClose">إغلاق</button></div>${rateBar(sel)}
   ${r.rows.length ? `<div class="tw"><table class="rate-t"><tr><th>النشاط</th><th>نُفِّذ</th><th>حضر</th><th>غاب</th><th>النسبة</th></tr>${r.rows.map((x) => row(x)).join('')}${r.rows.length > 1 ? row(r.total, true) : ''}</table></div>` : '<p class="small">لا جلسات منفذة لأنشطته ضمن هذه الفترة.</p>'}
-  <p class="small">«نُفِّذ» = جلسات كشف الأسماء للنشاط في مركزه منذ انتسابه (ولمجموعته إن قُسّم النشاط لمجموعات). تظهر الأنشطة التي حضرها مرة على الأقل فقط. الجلسات المسجلة بالأعداد لا تدخل لأنها بلا أسماء.</p>`);
+  <p class="small">«نُفِّذ» = جلسات كشف الأسماء للنشاط في مركزه منذ انتسابه (ولمجموعته إن قُسّم النشاط لمجموعات). تظهر الأنشطة التي حضرها مرة على الأقل فقط، والجلسات المسجلة بالأعداد لا تدخل لأنها بلا أسماء. اضغط اسم النشاط لتفاصيله.</p>`, 'wide');
   $('#rt-p')?.addEventListener('change', (e) => { rt.projectId = e.target.value; rateModal(); });
-  for (const k of ['from', 'to']) $('#rt-' + k).addEventListener('change', (e) => { rt[k] = e.target.value; rt.q = ''; rateModal(); });
+  wireDates();
 }
-function openAtts(html) {
-  $('#attmodal')?.remove(); const m = document.createElement('div'); m.id = 'attmodal'; m.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true">${html}</div>`;
+function actModal() {
+  const db = ctx.db, d = activityDetail(db, rt.actP, rt.act, rt); if (!d) { rt.view = 'child'; return rateModal(); }
+  const b = db.beneficiaries.find((x) => x.id === rt.id), a = d.activity, k = d.kpi, ctr = new Map(db.centers.map((c) => [c.id, c.name]));
+  const cs = [...new Set(db.sessions.filter((s) => s.projectId === rt.actP && s.activityId === rt.act).map((s) => s.centerId))];
+  const sel = `<label>المركز<select id="rt-c"><option value="">كل المراكز</option>${cs.map((c) => `<option value="${esc(c)}" ${c === rt.center ? 'selected' : ''}>${nm(ctr, c)}</option>`).join('')}</select></label>`;
+  const info = [a.type && ['النوع', a.type], a.group && ['الفئة', a.group], a.ageMin != null && a.ageMax != null && ['العمر', `${a.ageMin}–${a.ageMax}`], ['المشروع', d.project.name], d.project.donor && ['المانح', d.project.donor]].filter(Boolean);
+  const kp = (v, t, c = '') => `<div class="rk ${c}"><b>${v}</b><span>${t}</span></div>`;
+  const ses = d.sessions.map((s) => `<tr><td>${s.date}</td>${rt.center ? '' : `<td>${nm(ctr, s.centerId)}</td>`}<td>${esc(s.educator)}${s.grp ? ` <span class="small">· م ${esc(s.grp)}</span>` : ''}</td><td>${s.present}${s.mode === 'roll' ? '' : ' <span class="small">(أعداد)</span>'}</td><td><button class="sec mini" data-act="bRateSess" data-id="${s.id}" title="${s.sheetId ? 'فتح كشف الحضور' : 'فتح الجلسة'}">فتح</button></td></tr>`).join('');
+  const kids = d.kids.map((x) => `<tr class="${x.id === rt.id ? 'me' : ''}"><td><button class="lnk" data-act="bRateKid" data-id="${x.id}" title="تقرير حضوره">${esc(x.name)}</button></td><td>${x.executed}</td><td>${x.attended}</td><td>${x.absent}</td><td class="${x.pct < 75 ? 'lowt' : 'okt'}"><b>${x.pct}%</b></td></tr>`).join('');
+  openAtts(`<div class="modal-h"><div class="rh"><button class="sec" data-act="bRateBack" title="رجوع">→ ${b ? esc(b.name) : 'رجوع'}</button><h3>${esc(a.name)}</h3></div><button class="sec" data-act="bAttsClose">إغلاق</button></div>
+  <p class="rinfo">${info.map(([t, v]) => `<span><span class="small">${t}:</span> ${esc(v)}</span>`).join('')}</p>${rateBar(sel)}
+  <div class="rkpi">${kp(k.done + (k.planned ? ` <small>/ ${k.planned}</small>` : ''), 'جلسات منفذة' + (k.planned ? ' / مخططة' : ''))}${kp(k.unique, 'طفل حضر (بلا تكرار)')}${kp(k.attendance, 'مرات الحضور')}${kp(k.avg, 'متوسط الحضور للجلسة')}${k.avgPct == null ? '' : kp(k.avgPct + '%', 'متوسط نسبة الالتزام', k.avgPct < 75 ? 'low' : '')}</div>
+  <div class="rgrid"><section><h4>اللقاءات (${d.sessions.length})</h4>${ses ? `<div class="tw"><table class="rate-t"><tr><th>التاريخ</th>${rt.center ? '' : '<th>المركز</th>'}<th>المنشط</th><th>الحضور</th><th></th></tr>${ses}</table></div>` : '<p class="small">لا لقاءات ضمن الفترة.</p>'}</section>
+  <section><h4>الأطفال المنتسبون (${d.kids.length})</h4>${kids ? `<div class="tw"><table class="rate-t"><tr><th>الاسم</th><th>نُفِّذ</th><th>حضر</th><th>غاب</th><th>النسبة</th></tr>${kids}</table></div>` : '<p class="small">لا أطفال بكشف أسماء لهذا النشاط ضمن الفترة.</p>'}</section></div>
+  <p class="small">الأطفال مرتبون من الأقل التزامًا. اضغط اسم طفل لتقريره، أو «فتح» للانتقال إلى اللقاء نفسه.</p>`, 'wide');
+  $('#rt-c').addEventListener('change', (e) => { rt.center = e.target.value; rateModal(); });
+  wireDates();
+}
+function wireDates() { for (const k of ['from', 'to']) $('#rt-' + k).addEventListener('change', (e) => { rt[k] = e.target.value; rateModal(); }); }
+function openAtts(html, cls = '') {
+  $('#attmodal')?.remove(); const m = document.createElement('div'); m.id = 'attmodal'; m.innerHTML = `<div class="modal-box ${cls}" role="dialog" aria-modal="true">${html}</div>`;
   m.addEventListener('mousedown', (e) => { if (e.target === m) m.remove(); }); document.body.append(m);
 }
 async function loadAtt(b) { st.keep = (b?.attachments || []).map((a) => ({ ...a })); st.pend = []; st.gone = []; st.have = await fileIds(); }
@@ -205,8 +229,13 @@ export function bnfActions({ toast, ask, save, rerender, dl }) {
       save(); enrModal(id); paintList();
     },
     bAttsClose() { $('#attmodal')?.remove(); },
-    bRate(t) { Object.assign(rt, { id: t.dataset.id, projectId: '', from: '', to: '', q: 'all' }); rateModal(); },
-    bRateQ(t) { Object.assign(rt, period(t.dataset.q), { q: t.dataset.q }); rateModal(); },
+    bRate(t) { Object.assign(rt, { id: t.dataset.id, projectId: '', from: '', to: '', view: 'child' }); rateModal(); },
+    bRateM(t) { const d = +t.dataset.d; Object.assign(rt, monthShift(d ? rt.from : '', d)); rateModal(); },
+    bRateAll() { rt.from = rt.to = ''; rateModal(); },
+    bRateAct(t) { Object.assign(rt, { view: 'act', act: t.dataset.a, actP: t.dataset.p, center: t.dataset.c || '' }); rateModal(); },
+    bRateBack() { rt.view = 'child'; rateModal(); },
+    bRateKid(t) { Object.assign(rt, { id: t.dataset.id, view: 'child', projectId: rt.actP }); rateModal(); },
+    bRateSess(t) { const s = ctx.db.sessions.find((x) => x.id === t.dataset.id); if (!s) return; $('#attmodal')?.remove(); ctx.openSess?.(s); },
     bfReset() { st.f = {}; st.q = ''; vBnf(); },
     async uqXl() {
       const { r } = uqRun(), wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('بلا تكرار', { views: [{ rightToLeft: true }] }), lab = { act: 'النشاط', center: 'المركز', project: 'المشروع' }[uq.by];

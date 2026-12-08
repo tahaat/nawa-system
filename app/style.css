@@ -416,8 +416,23 @@ details.msel .mslist input{margin-top:5px;flex:none}
 button.lnk{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-align:start;box-shadow:none;min-height:0}
 button.lnk:hover,button.lnk:focus-visible{color:var(--accent);text-decoration:underline}
 button.lnk.rt{font-weight:700;color:#2e7d32}button.lnk.rt.low{color:#c62828}
-#attmodal .modal-box:has(.rate-t),#attmodal .modal-box:has(.rate-f){width:min(760px,100%)}
-.rate-q{gap:6px;margin:4px 0 10px}.rate-q button{min-height:32px;padding:4px 12px}
+#attmodal .modal-box.wide{width:auto;min-width:min(560px,100%);max-width:min(1180px,100%);max-height:94vh}
+.rate-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin:2px 0 12px}
+.rate-bar label{margin:0}.rate-bar input[type=date]{width:150px}.rate-bar select{min-width:150px}
+.rate-bar button{min-height:36px;padding:4px 12px}
+.mnav{display:inline-flex}.mnav button{border-radius:0}.mnav button:first-child{border-start-start-radius:8px;border-end-start-radius:8px}.mnav button:last-child{border-start-end-radius:8px;border-end-end-radius:8px}
+.mnav button+button{margin-inline-start:-1px}.mnav .mcur{min-width:110px}
+button.lnk.act{color:var(--accent);font-weight:600}
+.rh{display:flex;align-items:center;gap:10px}.rh button{min-height:32px;padding:2px 10px}
+.rinfo{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 8px}
+.rkpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:12px}
+.rk{border:1px solid rgba(127,127,127,.25);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}
+.rk b{font-size:1.35em;color:var(--accent)}.rk b small{font-size:.65em;opacity:.7}.rk span{font-size:.85em;opacity:.8}.rk.low b{color:#c62828}
+.rgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.rgrid h4{margin:0 0 6px}
+.rgrid .tw{max-height:52vh;overflow:auto}
+@media (max-width:820px){.rgrid{grid-template-columns:1fr}.rgrid .tw{max-height:none}}
+.rate-t tr.me td{background:rgba(230,169,1,.15)}.rate-t td.lowt{color:#c62828}.rate-t td.okt{color:#2e7d32}
+button.mini{min-height:28px;padding:2px 10px}
 .rate-t td:not(:first-child),.rate-t th:not(:first-child){text-align:center;white-space:nowrap}
 .rate-t tr.tot td{font-weight:700;border-top:2px solid var(--gold)}
 .rbar{display:inline-block;width:70px;height:8px;border-radius:4px;background:rgba(127,127,127,.25);vertical-align:middle;overflow:hidden}

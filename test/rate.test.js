@@ -1,6 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { newDb } from '../core/model.js';
-import { childRates, allRates, period } from '../core/attendance-rate.js';
+import { childRates, allRates, period, activityDetail, monthShift, periodLabel } from '../core/attendance-rate.js';
 
 const S = (id, date, att, o = {}) => ({ id, projectId: 'p1', activityId: 'ar', centerId: 'c1', mode: 'roll', date, attendance: att, ...o });
 
@@ -52,4 +52,17 @@ test('تصدير BTT: الورقة الأولى كما هي + ورقة «الح�
   const r = wb.worksheets[1].getRow(2).values.slice(1);
   assert.deepEqual(r.slice(0, 6), ['salma', 'سلمى', 'زيتونة', 'العربي', 2, 1]);
   assert.equal(r[7].result, 0.5);
+});
+
+test('تفاصيل النشاط والتنقل بالأشهر', () => {
+  const db = newDb(); db.projects = [{ id: 'p1', name: 'م', activities: [{ id: 'ar', name: 'العربي', plannedSessions: 10 }] }];
+  db.beneficiaries = [{ id: 'a', name: 'أ', sex: 'F' }, { id: 'b', name: 'ب', sex: 'M' }];
+  db.sessions = [S('1', '2026-10-01', ['a', 'b']), S('2', '2026-10-08', ['a']), S('3', '2026-11-01', ['b'], { centerId: 'c2' })];
+  const d = activityDetail(db, 'p1', 'ar');
+  assert.equal(d.sessions.length, 3); assert.equal(d.kpi.unique, 2); assert.equal(d.kpi.planned, 10);
+  const ka = d.kids.find((k) => k.id === 'a'); assert.deepEqual([ka.executed, ka.attended, ka.pct], [2, 2, 100]); assert.equal(d.kids.length, 2);
+  const c1 = activityDetail(db, 'p1', 'ar', { center: 'c1', from: '2026-10-01', to: '2026-10-31' });
+  assert.equal(c1.sessions.length, 2); assert.ok(c1.kids.some((k) => k.id === 'a'));
+  assert.deepEqual(monthShift('2026-10-01', 1), { from: '2026-11-01', to: '2026-11-30' });
+  assert.equal(periodLabel('2026-10-01', '2026-10-31'), 'أكتوبر 2026'); assert.equal(periodLabel('', ''), 'كامل المدة'); assert.equal(periodLabel('2026-10-03', '2026-10-31'), '');
 });

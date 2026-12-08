@@ -4,6 +4,7 @@
 // - إن كان النشاط مقسومًا لمجموعات (s.grp) تُحسب جلسات مجموعاته فقط.
 // - بداية الانتساب = الأبكر بين تاريخ الانتساب المسجل وأول حضور فعلي (الانتسابات المستنتجة تلقائيًا تحمل تاريخ الاستنتاج لا تاريخ البدء الحقيقي).
 // - كل جلسة حضرها تدخل المقام دائمًا، فلا يتجاوز الحضور المنفَّذ.
+import { context, sessionCats, sumCats } from './aggregate.js';
 const u = (s) => s.units || 1;
 const pct = (a, n) => (n ? Math.round((a / n) * 100) : null);
 
@@ -63,6 +64,39 @@ export function allRates(db, opts = {}) {
   const ix = index(db), out = new Map();
   for (const id of ix.att.keys()) { const r = childRates(db, id, opts, ix); if (r.rows.length) out.set(id, r); }
   return out;
+}
+
+// تفاصيل نشاط: لقاءاته ضمن الفترة/المركز + الأطفال الذين حضروه مع نُفِّذ/حضر/غاب لكل منهم
+export function activityDetail(db, projectId, activityId, { center = '', from = '', to = '' } = {}) {
+  const p = db.projects.find((x) => x.id === projectId), a = p?.activities.find((x) => x.id === activityId); if (!a) return null;
+  const cx = context(db), ix = index(db), people = new Set();
+  const sessions = db.sessions.filter((s) => s.projectId === projectId && s.activityId === activityId && (!center || s.centerId === center) && (!from || s.date >= from) && (!to || s.date <= to))
+    .sort((x, y) => (y.date || '').localeCompare(x.date || '')).map((s) => { const c = sessionCats(s, cx), n = sumCats(c); if (s.mode === 'roll') for (const id of s.attendance || []) people.add(id);
+      return { id: s.id, date: s.date, centerId: s.centerId, educator: s.educator || '', grp: s.grp || '', mode: s.mode, units: u(s), sheetId: s.sheetId || '', present: n, M: c.M + c.CWD_M, F: c.F + c.CWD_F }; });
+  const kids = [];
+  for (const id of new Set(db.sessions.filter((s) => s.projectId === projectId && s.activityId === activityId && s.mode === 'roll').flatMap((s) => s.attendance || []))) {
+    const b = cx.bnf.get(id); if (!b) continue;
+    const r = oneProject(db, ix, id, projectId, from, to).find((x) => x.activityId === activityId);
+    if (!r || center && r.centerId !== center) continue;
+    kids.push({ id, name: b.name, sex: b.sex, centerId: r.centerId, executed: r.executed, attended: r.attended, absent: r.absent, pct: r.pct });
+  }
+  kids.sort((x, y) => (x.pct ?? 101) - (y.pct ?? 101) || x.name.localeCompare(y.name, 'ar'));
+  const done = sessions.reduce((x, s) => x + s.units, 0), att = sessions.reduce((x, s) => x + s.present, 0);
+  return { activity: a, project: p, sessions, kids, kpi: { done, planned: a.plannedSessions || 0, attendance: att, unique: people.size, avg: sessions.length ? Math.round(att / sessions.length) : 0, avgPct: kids.length ? Math.round(kids.reduce((x, k) => x + (k.pct || 0), 0) / kids.length) : null } };
+}
+
+const AR_M = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+// شهر كامل بإزاحة عن شهر مرجعي (YYYY-MM-DD) أو الشهر الحالي
+export function monthShift(base, delta, now = new Date()) {
+  const [y, m] = base ? base.split('-').map(Number) : [now.getFullYear(), now.getMonth() + 1];
+  const d = (yy, mm, dd) => new Date(Date.UTC(yy, mm, dd)).toISOString().slice(0, 10);
+  return { from: d(y, m - 1 + delta, 1), to: d(y, m + delta, 0) };
+}
+// اسم الفترة إن كانت شهرًا كاملًا
+export function periodLabel(from, to) {
+  if (!from && !to) return 'كامل المدة';
+  const m = from && monthShift(from, 0); if (m && m.from === from && m.to === to) return AR_M[+from.slice(5, 7) - 1] + ' ' + from.slice(0, 4);
+  return '';
 }
 
 // حدود الفترات السريعة
