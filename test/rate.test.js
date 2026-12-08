@@ -47,9 +47,9 @@ test('تصدير BTT: الورقة الأولى كما هي + ورقة «الح�
   db.projects = [{ id: 'p1', name: 'م', activities: [{ id: 'ar', name: 'العربي' }] }]; db.beneficiaries = [{ id: 'salma', name: 'سلمى', sex: 'F' }];
   db.sessions = [S('1', '2026-10-01', ['salma']), S('2', '2026-10-02', [])];
   const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await exportBTT(db, 'p1'));
-  assert.deepEqual(wb.worksheets.map((w) => w.name), ['المستفيدون', 'الحضور والغياب']);
+  assert.deepEqual(wb.worksheets.map((w) => w.name), ['المستفيدون', 'شهري - زيتونة', 'الحضور والغياب']);
   assert.equal(wb.worksheets[0].getRow(1).getCell(1).value, 'الرمز');
-  const r = wb.worksheets[1].getRow(2).values.slice(1);
+  const r = wb.worksheets[2].getRow(2).values.slice(1);
   assert.deepEqual(r.slice(0, 6), ['salma', 'سلمى', 'زيتونة', 'العربي', 2, 1]);
   assert.equal(r[7].result, 0.5);
 });

@@ -8,6 +8,7 @@ export const initFix = (c) => { ctx = c; window.addEventListener('nawa:saved', (
 
 // ما الذي يجب فعله لكل رمز
 export const HOW = {
+  P04: 'حدّد التصنيف والنوع (نشاط/دورة) للنشاط من جدول الأنشطة في شاشة المشاريع.', B09: 'حدّد الحالة ومشارك سابق؛ للأعداد الكبيرة استعمل التعديل الجماعي في قائمة المستفيدين.',
   P01: 'حدّد تاريخ البداية والنهاية في «بيانات المشروع».', P02: 'اربط النشاط ببند في «تفصيل المستفيدين» من جدول الأنشطة.', P03: 'اربط مؤشر المخرجات بنشاط واحد على الأقل أو احذفه.',
   B01: 'أدخل العمر أو تاريخ الميلاد.', B02: 'أكمل الاسم (اسم رباعي).', B03: 'صحّح رقم الجوال: 10 أرقام تبدأ بـ 059 أو 056.', B04: 'حدّد الجنس.', B05: 'راجع السجلات المتشابهة؛ احذف المكرر أو عدّل الاسم.', B08: 'اختر نوع الإعاقة.',
   S00: 'اربط الجلسة بمشروع أو احذفها.', S01: 'اختر نشاطًا يتبع المشروع نفسه.', S02: 'حدّد المركز.', S03: 'صحّح التاريخ ليقع ضمن مدة المشروع.', S04: 'أدخل اسم المنشّط.', S05: 'احذف الاسم المكرر من قائمة الحضور.', S06: 'احذف الحاضر غير الموجود في السجل أو أضفه من «المستفيدون».',
@@ -24,6 +25,7 @@ export function resolve(i, db) {
   const proj = (f) => db.projects.find(f);
   if (c[0] === 'B') { const bid = id.split(',')[0]; return { route: 'bnf', label: 'فتح المستفيد', open: () => openBnf(bid) }; }
   if (c === 'P01') return { route: 'projects', pid: id, label: 'فتح المشروع' };
+  if (c === 'P04') return { route: 'projects', pid: proj((p) => (p.activities || []).some((a) => a.id === id))?.id, label: 'فتح الأنشطة' };
   if (c === 'P02') return { route: 'projects', pid: proj((p) => (p.activities || []).some((a) => a.id === id))?.id, label: 'فتح الأنشطة' };
   if (c === 'P03') return { route: 'projects', pid: proj((p) => (p.outputIndicators || []).some((o) => o.id === id))?.id, label: 'فتح المؤشرات' };
   if (c[0] === 'S' && c !== 'S14') { const s = db.sessions.find((x) => x.id === id); if (!s) return { route: 'sessions', label: 'فتح الجلسات' }; if (s.sheetId) return { route: 'sheets', pid: s.projectId, label: 'فتح الكشف', open: () => openSheet(s.sheetId) }; return { route: 'sessions', pid: s.projectId, label: 'تعديل الجلسة', open: () => ctx.openSession(id) }; }

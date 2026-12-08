@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import { sttRows, bttRows, dashboard } from './aggregate.js';
 import { ageAt, bandOf } from './model.js';
 import { allRates } from './attendance-rate.js';
+import { bttMonthly, projectCenters, monthName } from './btt.js';
 
 export const BRAND = { red: 'FFA21008', gold: 'FFE6A901', pink: 'FFFF9798', tint: 'FFFFF1F1', font: 'Sakkal Majalla' };
 const hdr = (ws, row) => { row.eachCell((c) => { c.font = { name: BRAND.font, bold: true, size: 13, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND.red } }; c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; c.border = { bottom: { style: 'medium', color: { argb: BRAND.gold } } }; }); row.height = 28; };
@@ -30,7 +31,48 @@ export async function exportBTT(db, projectId) {
   for (const b of rows) { const age = ageAt(b, new Date().toISOString().slice(0, 10)), n = ws.rowCount + 1;
     ws.addRow([b.id, b.name, age, bandOf(age)?.key || '', b.sex === 'M' ? 'ذكر' : 'أنثى', b.disability ? 'نعم' : 'لا', (b.disabilityType || '') + (b.disabilityOther ? ': ' + b.disabilityOther : ''), b.dob ? new Date(b.dob + 'T00:00:00Z') : null, b.phone || '', b.status || '', b.previous || '', ...acts.map((a) => b.attendance[a.id] || null),
       { formula: `SUM(${colL(a0)}${n}:${colL(a0 + acts.length - 1)}${n})`, result: b.totalSessions }]); }
-  body(ws); rateSheet(wb, db, projectId); return wb.xlsx.writeBuffer();
+  body(ws); if (projectId) monthlySheets(wb, db, projectId); rateSheet(wb, db, projectId); return wb.xlsx.writeBuffer();
+}
+// أوراق BTT الشهرية بالنموذج المعتمد (ورقة لكل مركز) — تُضاف بعد الورقة الأولى دون المساس بها
+function monthlySheets(wb, db, projectId) {
+  const cn = new Map(db.centers.map((c) => [c.id, c.name])), used = new Set();
+  for (const c of projectCenters(db, projectId)) {
+    const d = bttMonthly(db, projectId, { center: c }); if (!d.cols.length) continue;
+    let nm = ('شهري - ' + (cn.get(c) || c)).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31); while (used.has(nm)) nm = nm.slice(0, 29) + '_' + used.size; used.add(nm);
+    const ws = wb.addWorksheet(nm, { views: [{ rightToLeft: true, state: 'frozen', xSplit: 2, ySplit: 6 }], properties: { tabColor: { argb: BRAND.gold } } });
+    const B = 8, F = B + 2, L = F + d.cols.length - 1, T = L + 1; // أعمدة: 1..8 أساسية، 9 توضيح، ثم الأنشطة، ثم مجاميع الأشهر
+    const set = (r, col, v) => (ws.getCell(r, col).value = v);
+    ws.mergeCells(1, 1, 4, B); set(1, 1, 'البيانات الأساسية');
+    ['', 'التصنيف', 'النوع', 'اجمالي عدد الانشطة/ الدورات المنفذة', ''].forEach((t, i) => t && set(i + 1, B + 1, t)); set(1, B + 1, 'توضيح الانشطة'); set(6, B + 1, 'اسم النشاط/ الدورة');
+    let i0 = 0; d.cols.forEach((c, i) => { const col = F + i;
+      set(2, col, c.cat || ''); set(3, col, c.nature || ''); set(4, col, c.executed); set(6, col, c.name);
+      if (c.groups.length > 1) ws.getCell(4, col).note = c.groups.map(([g, n]) => `مجموعة ${g}: ${n}`).join('\n');
+      if (i === d.cols.length - 1 || d.cols[i + 1].month !== c.month) { if (i > i0) ws.mergeCells(1, F + i0, 1, col); set(1, F + i0, monthName(c.month)); i0 = i + 1; } });
+    // المادة: دمج المستويات المتجاورة داخل الشهر
+    for (let i = 0; i < d.cols.length;) { const c = d.cols[i]; let j = i; while (j + 1 < d.cols.length && c.subject && d.cols[j + 1].subject === c.subject && d.cols[j + 1].month === c.month) j++; if (c.subject) { if (j > i) ws.mergeCells(5, F + i, 5, F + j); set(5, F + i, c.subject); } i = j + 1; }
+    ['#', 'الاسم', 'العمر', 'الجنس', 'هل يوجد اعاقة', 'نوع الاعاقة', 'الحالة (نازح/ مقيم)', 'هل الطفل مشترك سابق في النوى'].forEach((t, i) => set(6, i + 1, t));
+    d.months.forEach((m, k) => set(6, T + k, monthName(m).split(' ')[0]));
+    const today = new Date().toISOString().slice(0, 10);
+    d.rows.forEach((r, n) => { const row = 7 + n, b = r.b, age = ageAt(b, today);
+      [n + 1, b.name, age ?? null, b.sex === 'M' ? 'ذكر' : 'أنثى', b.disability ? 'نعم' : 'لا', b.disability ? (b.disabilityType || '') + (b.disabilityOther ? ': ' + b.disabilityOther : '') : '', b.status || '', b.previous || ''].forEach((v, i) => set(row, i + 1, v));
+      r.cells.forEach((v, i) => v && set(row, F + i, v));
+      d.months.forEach((m, k) => { const a = d.cols.findIndex((c) => c.month === m), z = d.cols.length - 1 - [...d.cols].reverse().findIndex((c) => c.month === m);
+        set(row, T + k, { formula: `SUM(${colL(F + a)}${row}:${colL(F + z)}${row})`, result: r.months[k] }); }); });
+    const last = 6 + d.rows.length;
+    // قوائم اختيار تعمل (بدل #REF! في النموذج الأصلي)
+    if (d.rows.length) for (const [col, list] of [[4, '"ذكر,أنثى"'], [5, '"نعم,لا"'], [7, '"نازح,مقيم"'], [8, '"نعم,لا"']]) ws.dataValidations.add(`${colL(col)}7:${colL(col)}${last + 200}`, { type: 'list', allowBlank: true, formulae: [list] });
+    // تنسيق
+    const red = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND.red } }, tint = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND.tint } }, gold = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF4CC' } };
+    for (let r = 1; r <= last; r++) for (let c = 1; c <= T + d.months.length - 1; c++) { const x = ws.getCell(r, c);
+      x.font = { name: BRAND.font, size: r <= 6 ? 13 : 12, bold: r <= 6 || c >= T, color: r === 1 || (r === 6 && c <= B) ? { argb: 'FFFFFFFF' } : undefined };
+      x.alignment = { horizontal: c === 2 && r > 6 ? 'right' : 'center', vertical: 'middle', wrapText: r <= 6 };
+      if (r === 1 || (r === 6 && c <= B)) x.fill = red; else if (r <= 6) x.fill = tint; else if (c >= T) x.fill = gold;
+      x.border = { top: { style: 'thin', color: { argb: 'FFD9D9D9' } }, bottom: { style: 'thin', color: { argb: 'FFD9D9D9' } }, left: { style: 'thin', color: { argb: 'FFD9D9D9' } }, right: { style: 'thin', color: { argb: 'FFD9D9D9' } } }; }
+    ws.getColumn(1).width = 5; ws.getColumn(2).width = 28; [3, 4, 5, 6, 7, 8].forEach((c) => (ws.getColumn(c).width = 11)); ws.getColumn(B + 1).width = 22;
+    for (let c = F; c <= L; c++) ws.getColumn(c).width = 11; for (let k = 0; k < d.months.length; k++) ws.getColumn(T + k).width = 10;
+    ws.getRow(6).height = 42; ws.getRow(4).height = 30;
+    ws.autoFilter = { from: { row: 6, column: 1 }, to: { row: 6, column: T + d.months.length - 1 } };
+  }
 }
 // الورقة الثانية: نُفِّذ / حضر / غاب / النسبة لكل مستفيد ونشاط (الورقة الأولى المعتمدة لا تتغير)
 function rateSheet(wb, db, projectId) {

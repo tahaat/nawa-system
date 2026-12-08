@@ -8,13 +8,15 @@ import { pager } from './pager.js';
 import { context, sumCats } from '../core/aggregate.js';
 import { uniqueReach } from '../core/sessquery.js';
 import { ensureEnrollment, endEnrollment, reactivate, findEnrollment } from '../core/enroll.js';
+import { bttMonthly, projectCenters, monthName, catsOf } from '../core/btt.js';
 import { childRates, allRates, activityDetail, monthShift, periodLabel } from '../core/attendance-rate.js';
 import { putDraft, delDraft, draftsCard, newDraftId } from './drafts.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const $ = (s, r = document) => r.querySelector(s);
 let ctx; const uq = { projectId: '', center: '', act: '', from: '', to: '', by: 'act', byRule: true };
-const st = { f: {}, q: '', edit: null, keep: [], pend: [], gone: [], have: new Set() };
+const st = { sel: new Set(), all: [], f: {}, q: '', edit: null, keep: [], pend: [], gone: [], have: new Set() };
 export const initBnf = (c) => { ctx = c; };
+export const BST = ['نازح', 'مقيم'];
 const TYPE = Object.fromEntries(ATT_TYPES);
 const CHK = { name: nameState, phone: phoneState, ephone: phoneState, nid: idState, email: emailState };
 const fmtSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
@@ -49,6 +51,8 @@ function formHtml(b) {
     <label id="bdtw" ${dis ? '' : 'hidden'}>نوع الإعاقة<select id="bdt"><option value="">— اختر النوع —</option>${DTYPES.map((d) => `<option ${v.disabilityType === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}${v.disabilityType && !DTYPES.includes(v.disabilityType) ? `<option selected>${esc(v.disabilityType)}</option>` : ''}</select></label>
     <label id="bdow" ${dis && v.disabilityType === 'أخرى' ? '' : 'hidden'}>حدّد نوع الإعاقة (أخرى) *<input id="bdo" placeholder="اكتب نوع الإعاقة" value="${esc(v.disabilityOther || '')}" style="width:200px"></label>
     ${b ? '' : `<label>المشروع<select id="bproj"><option value="">— بلا مشروع —</option>${ctx.db.projects.map((p) => `<option value="${esc(p.id)}" ${p.id === ctx.ui?.projectId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`}
+    <label>الحالة<select id="bst"><option value="">—</option>${BST.map((x) => `<option ${v.status === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+    <label>مشارك سابق في النوى<select id="bprev"><option value="">—</option>${['نعم', 'لا'].map((x) => `<option ${v.previous === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
     <label>رقم الجوال<input id="bp" data-chk="phone" inputmode="numeric" dir="ltr" placeholder="0591234567" value="${esc(v.phone || '')}" style="width:150px"><span class="fh"></span></label></div>
     <p class="small" id="bhint">الاسم يُعدّ مكتملًا عند ${nw} مقاطع فأكثر (يتوهج الحقل بالأحمر ثم بالأخضر)، والجوال 10 أرقام يبدأ بـ 059 أو 056.</p>
     <details ${b && (v.nationalId || v.email || v.emergencyPhone || (v.attachments || []).length) ? 'open' : ''}><summary>معلومات إضافية ومرفقات (اختيارية)</summary><div class="row">
@@ -71,9 +75,11 @@ export function bnfAuto(clear = false) {
 }
 export function restoreBnf(d, id) { st.edit = null; st.keep = []; st.pend = []; st.gone = []; st.fill = d; st.draftId = id; }
 export async function openBnf(id) { if (!ctx.db.beneficiaries.some((b) => b.id === id)) return false; st.edit = id; await loadAtt(cur()); vBnf(); scrollTo({ top: 0 }); return true; }
+const tabs = () => `<div class="vtabs" role="tablist"><button role="tab" class="${st.tab === 'm' ? 'sec' : ''}" data-act="bTab" data-t="">قائمة المستفيدين</button><button role="tab" class="${st.tab === 'm' ? '' : 'sec'}" data-act="bTab" data-t="m">BTT الشهري</button></div>`;
 export function vBnf() {
   const q = st.q.trim();
-  ctx.view().innerHTML = (st.edit ? '' : draftsCard(null, 'bnf')) + formHtml(cur()) + `
+  if (st.tab === 'm') { ctx.view().innerHTML = tabs() + monthlyCard(); paintMonthly(); return; }
+  ctx.view().innerHTML = tabs() + (st.edit ? '' : draftsCard(null, 'bnf')) + formHtml(cur()) + `
   <div class="card"><h2>استيراد من Excel</h2><p class="small">الأعمدة المدعومة: الاسم، الجنس، العمر، تاريخ الميلاد، الإعاقة، نوع الإعاقة، الجوال، الهوية، البريد، اسم الطوارئ، هاتف الطوارئ. تُتجاهل القيم غير الصحيحة (جوال/هوية/بريد) وتُعدّ في التقرير.</p>
   <div class="row"><label>الملف<input type="file" id="bimp" accept=".xlsx"></label><button class="sec" data-act="bImp">استيراد</button><button class="sec" data-act="bTpl">تنزيل قالب الاستيراد</button></div><p id="bimsg" class="small"></p></div>
   ${uqCard()}
@@ -85,6 +91,8 @@ export function vBnf() {
     <label>الاسم<select id="bf-name" data-bf="name"><option value="">الكل</option><option value="short">منقوص المقاطع</option></select></label>
     <label>المشروع<select id="bf-proj" data-bf="proj"><option value="">الكل</option><option value="-">بلا مشروع</option>${ctx.db.projects.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
     <label>الحضور<select id="bf-att2" data-bf="att2"><option value="">الكل</option><option value="1">له حضور</option><option value="0">بلا حضور</option></select></label>
+    <label>الحالة<select id="bf-st" data-bf="st"><option value="">الكل</option>${BST.map((x) => `<option>${x}</option>`).join('')}<option value="-">غير محددة</option></select></label>
+    <label>مشارك سابق<select id="bf-prev" data-bf="prev"><option value="">الكل</option><option>نعم</option><option>لا</option><option value="-">غير محدد</option></select></label>
     <label>نسبة الحضور<select id="bf-rate" data-bf="rate"><option value="">الكل</option><option value="50">أقل من 50%</option><option value="75">أقل من 75%</option><option value="90">أقل من 90%</option></select></label>
     <button class="sec" data-act="bfReset">مسح الفلاتر</button></div><div id="bnres"></div></div>`;
   paintList(); paintUq(); document.querySelectorAll('[data-uq]').forEach((e) => (e.onchange = () => { uq[e.dataset.uq] = e.type === 'checkbox' ? e.checked : e.value; if (e.dataset.uq === 'projectId') { const ok = new Set(uqActs().map((a) => a.id)); if (uq.act && !ok.has(uq.act)) uq.act = ''; vBnf(); return; } paintUq(); }));
@@ -129,19 +137,65 @@ function paintList() {
     if (f.name === 'short' && words(b.name) >= need) return false;
     if (f.proj) { const ps = (enr.get(b.id) || []).filter((e) => e.status !== 'ended'); if (f.proj === '-' ? ps.length : !ps.some((e) => e.projectId === f.proj)) return false; }
     if (f.att2 === '1' && !att.get(b.id)) return false; if (f.att2 === '0' && att.get(b.id)) return false;
+    if (f.st && (f.st === '-' ? b.status : b.status !== f.st)) return false;
+    if (f.prev && (f.prev === '-' ? b.previous : b.previous !== f.prev)) return false;
     if (f.rate && !(rp(b.id) != null && rp(b.id) < +f.rate)) return false;
     return true;
   }), P = pager('bnf', all.length, paintList, JSON.stringify([q, f])), list = P.slice(all);
+  st.all = all.map((b) => b.id); for (const id of [...st.sel]) if (!db.beneficiaries.some((b) => b.id === id)) st.sel.delete(id);
+  const allOn = all.length > 0 && all.every((b) => st.sel.has(b.id)), sl = (id, opts) => `<select id="${id}"><option value="">— بلا تغيير —</option>${opts.map((x) => `<option>${x}</option>`).join('')}<option value="-">مسح القيمة</option></select>`;
+  const bulk = st.sel.size ? `<div class="bulkbar"><b>محدد: ${st.sel.size}</b><label>الحالة${sl('bk-st', BST)}</label><label>مشارك سابق${sl('bk-prev', ['نعم', 'لا'])}</label><button data-act="bBulk">تطبيق على المحددين</button><button class="sec" data-act="bSelNone">إلغاء التحديد</button></div>` : '';
   e.innerHTML = `<p class="small">${all.length === db.beneficiaries.length ? `${all.length} مستفيد` : `النتيجة: <b>${all.length}</b> من ${db.beneficiaries.length} مستفيد`}</p>
-  ${P.html()}<div class="tw"><table><tr><th>الاسم</th><th>الجنس</th><th>العمر</th><th>الفئة</th><th>إعاقة</th><th>الجوال</th><th>المشاريع</th><th>مرفقات</th><th>جلسات حضور</th><th title="حضوره من مجموع ما نُفِّذ في أنشطته بمركزه منذ انتسابه">نسبة الحضور</th><th></th></tr>${list.map((b) => { const age = ageAt(b, today), n = att.get(b.id) || 0, short = words(b.name) < need;
+  ${bulk}${P.html()}<div class="tw"><table><tr><th class="ck"><input type="checkbox" data-act="bSelAll" ${allOn ? 'checked' : ''} title="تحديد كل النتائج المطابقة (كل الصفحات)" aria-label="تحديد الكل"></th><th>الاسم</th><th>الجنس</th><th>العمر</th><th>الفئة</th><th>إعاقة</th><th>الجوال</th><th>المشاريع</th><th>مرفقات</th><th>جلسات حضور</th><th title="حضوره من مجموع ما نُفِّذ في أنشطته بمركزه منذ انتسابه">نسبة الحضور</th><th></th></tr>${list.map((b) => { const age = ageAt(b, today), n = att.get(b.id) || 0, short = words(b.name) < need;
     const r = rates.get(b.id)?.total;
-    return `<tr><td><button class="lnk" data-act="bRate" data-id="${b.id}" title="تقرير الحضور والغياب">${esc(b.name)}</button>${short ? ' <span class="badge b-warn">منقوص</span>' : ''}</td><td>${b.sex === 'M' ? 'ذكر' : 'أنثى'}</td><td>${age ?? '؟'}</td><td>${bandOf(age)?.key || '—'}</td><td>${b.disability ? esc(b.disabilityType ? b.disabilityType + (b.disabilityOther ? ': ' + b.disabilityOther : '') : 'نعم') : ''}</td><td dir="ltr">${esc(b.phone || '')}</td><td>${(enr.get(b.id) || []).map((e) => `<span class="badge ${e.status === 'ended' ? '' : 'b-ok'}" title="${e.status === 'ended' ? 'انتهى' : 'نشط'}" ${e.status === 'ended' ? 'style="text-decoration:line-through;opacity:.7"' : ''}>${esc(pn.get(e.projectId) || e.projectId)}</span>`).join(' ') || '<span class="small">—</span>'} <button class="sec attb" data-act="bEnr" data-id="${b.id}" title="إدارة المشاريع">⚙</button></td><td>${(b.attachments || []).length ? `<button class="sec attb" data-act="bAtts" data-id="${b.id}" title="عرض المرفقات">📎 ${b.attachments.length}</button>` : '<span class="small">—</span>'}</td><td>${n}</td><td>${r ? `<button class="lnk rt ${r.pct < 75 ? 'low' : ''}" data-act="bRate" data-id="${b.id}" title="نُفِّذ ${r.executed} · حضر ${r.attended} · غاب ${r.absent}">${r.pct}%</button>` : '<span class="small">—</span>'}</td><td><button class="sec" data-act="bEdit" data-id="${b.id}">تعديل</button> <button class="x" data-act="bDel" data-id="${b.id}">حذف</button></td></tr>`; }).join('') || '<tr><td colspan="11" class="small">لا نتائج مطابقة.</td></tr>'}</table></div>${P.html()}`;
+    return `<tr class="${st.sel.has(b.id) ? 'selr' : ''}"><td class="ck"><input type="checkbox" data-act="bSel" data-id="${b.id}" ${st.sel.has(b.id) ? 'checked' : ''} aria-label="تحديد"></td><td><button class="lnk" data-act="bRate" data-id="${b.id}" title="تقرير الحضور والغياب">${esc(b.name)}</button>${short ? ' <span class="badge b-warn">منقوص</span>' : ''}</td><td>${b.sex === 'M' ? 'ذكر' : 'أنثى'}</td><td>${age ?? '؟'}</td><td>${bandOf(age)?.key || '—'}</td><td>${b.disability ? esc(b.disabilityType ? b.disabilityType + (b.disabilityOther ? ': ' + b.disabilityOther : '') : 'نعم') : ''}</td><td dir="ltr">${esc(b.phone || '')}</td><td>${(enr.get(b.id) || []).map((e) => `<span class="badge ${e.status === 'ended' ? '' : 'b-ok'}" title="${e.status === 'ended' ? 'انتهى' : 'نشط'}" ${e.status === 'ended' ? 'style="text-decoration:line-through;opacity:.7"' : ''}>${esc(pn.get(e.projectId) || e.projectId)}</span>`).join(' ') || '<span class="small">—</span>'} <button class="sec attb" data-act="bEnr" data-id="${b.id}" title="إدارة المشاريع">⚙</button></td><td>${(b.attachments || []).length ? `<button class="sec attb" data-act="bAtts" data-id="${b.id}" title="عرض المرفقات">📎 ${b.attachments.length}</button>` : '<span class="small">—</span>'}</td><td>${n}</td><td>${r ? `<button class="lnk rt ${r.pct < 75 ? 'low' : ''}" data-act="bRate" data-id="${b.id}" title="نُفِّذ ${r.executed} · حضر ${r.attended} · غاب ${r.absent}">${r.pct}%</button>` : '<span class="small">—</span>'}</td><td><button class="sec" data-act="bEdit" data-id="${b.id}">تعديل</button> <button class="x" data-act="bDel" data-id="${b.id}">حذف</button></td></tr>`; }).join('') || '<tr><td colspan="12" class="small">لا نتائج مطابقة.</td></tr>'}</table></div>${P.html()}`;
 }
 function enrModal(id) {
   const b = ctx.db.beneficiaries.find((x) => x.id === id); if (!b) return;
   const rows = ctx.db.projects.map((p) => { const e = findEnrollment(ctx.db, id, p.id), on = e && e.status !== 'ended';
     return `<tr><td>${esc(p.name)}</td><td>${on ? '<span class="badge b-ok">نشط</span>' : e ? `<span class="badge">انتهى ${esc(e.end || '')}</span>` : '<span class="small">غير مسجَّل</span>'}</td><td>${on ? `<button class="sec" data-act="bEnrSet" data-id="${id}" data-p="${esc(p.id)}" data-do="end">إنهاء الانتماء</button>` : `<button data-act="bEnrSet" data-id="${id}" data-p="${esc(p.id)}" data-do="${e ? 'on' : 'add'}">${e ? 'إعادة تفعيل' : 'تسجيل في المشروع'}</button>`}</td></tr>`; }).join('');
   openAtts(`<div class="modal-h"><h3>مشاريع: ${esc(b.name)}</h3><button class="sec" data-act="bAttsClose">إغلاق</button></div><p class="small">يمكن للمستفيد أن يكون في أكثر من مشروع بنفس الوقت. إنهاء الانتماء يُبقي سجل حضوره السابق ولا يحذف شيئًا.</p><div class="tw"><table><tr><th>المشروع</th><th>الحالة</th><th></th></tr>${rows || '<tr><td colspan="3">لا مشاريع</td></tr>'}</table></div>`);
+}
+// ---- BTT الشهري (النموذج المعتمد): أشهر × أنشطة، لمركز واحد ----
+const mo = { p: '', c: '', from: '', to: '', cat: '' };
+function monthlyCard() {
+  const db = ctx.db; if (!mo.p || !db.projects.some((p) => p.id === mo.p)) mo.p = ctx.ui?.projectId && db.projects.some((p) => p.id === ctx.ui.projectId) ? ctx.ui.projectId : db.projects[0]?.id || '';
+  const p = db.projects.find((x) => x.id === mo.p), cs = p ? projectCenters(db, p.id) : [], cn = new Map(db.centers.map((c) => [c.id, c.name]));
+  if (!cs.includes(mo.c)) mo.c = cs[0] || '';
+  const o = (v, t, on) => `<option value="${esc(v)}" ${on ? 'selected' : ''}>${esc(t)}</option>`;
+  return `<div class="card"><h2>BTT الشهري — حضور كل طفل لكل نشاط في كل شهر</h2>
+  <p class="small">بنفس النموذج المعتمد: فوق كل نشاط تصنيفه وطبيعته وعدد ما نُفِّذ منه في الشهر في هذا المركز، وفي الخلية عدد اللقاءات التي حضرها الطفل. اضغط أي خانة لتقرير الطفل في ذلك الشهر. يُحسب لكل مركز على حدة لأن «المنفَّذ» لا يصدق إلا داخل المركز.</p>
+  <div class="row"><label>المشروع<select id="mo-p">${db.projects.map((x) => o(x.id, x.name, x.id === mo.p)).join('')}</select></label>
+  <label>المركز<select id="mo-c">${cs.map((c) => o(c, cn.get(c) || c, c === mo.c)).join('') || '<option value="">لا جلسات</option>'}</select></label>
+  <label>من شهر<input type="month" id="mo-from" value="${mo.from}"></label><label>إلى شهر<input type="month" id="mo-to" value="${mo.to}"></label>
+  <label>التصنيف<select id="mo-cat">${o('', 'الكل', !mo.cat)}${(p ? catsOf(p) : []).map((x) => o(x, x, x === mo.cat)).join('')}${o('-', 'بلا تصنيف', mo.cat === '-')}</select></label>
+  <button class="sec" data-act="bMoX" title="نفس ملف BTT الحالي كما هو + ورقة شهرية لكل مركز بالنموذج المعتمد">تصدير BTT (Excel)</button></div><div id="mores"></div></div>`;
+}
+const lastDay = (ym) => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).toISOString().slice(0, 10);
+function paintMonthly() {
+  const e = $('#mores'); if (!e) return; const db = ctx.db;
+  for (const [id, k] of [['mo-p', 'p'], ['mo-c', 'c'], ['mo-from', 'from'], ['mo-to', 'to'], ['mo-cat', 'cat']]) $('#' + id)?.addEventListener('change', (ev) => { mo[k] = ev.target.value; if (k === 'p') { mo.c = ''; if (ctx.ui) ctx.ui.projectId = mo.p; } k === 'p' || k === 'cat' ? vBnf() : paintMonthly(); });
+  if (!mo.p || !mo.c) { e.innerHTML = '<p class="small">لا جلسات مسجلة لهذا المشروع بعد.</p>'; return; }
+  const d = bttMonthly(db, mo.p, { center: mo.c, from: mo.from ? mo.from + '-01' : '', to: mo.to ? lastDay(mo.to) : '' });
+  const keep = d.cols.map((c, i) => [c, i]).filter(([c]) => !mo.cat || (mo.cat === '-' ? !c.cat : c.cat === mo.cat));
+  if (!keep.length) { e.innerHTML = '<p class="small">لا أنشطة منفذة ضمن هذه المعايير.</p>'; return; }
+  const months = d.months.filter((m) => keep.some(([c]) => c.month === m));
+  const span = (arr, f) => { const out = []; for (const x of arr) { const k = f(x); const l = out[out.length - 1]; if (l && l.k === k) l.n++; else out.push({ k, n: 1, x }); } return out; };
+  const noCat = keep.filter(([c]) => !c.cat).length, BH = ['#', 'الاسم', 'العمر', 'الجنس', 'هل يوجد إعاقة', 'نوع الإعاقة', 'الحالة', 'مشارك سابق'];
+  const h1 = `<tr><th colspan="${BH.length}" rowspan="5" class="mb">البيانات الأساسية</th><th class="ml">الشهر</th>${span(keep, ([c]) => c.month).map((g) => `<th colspan="${g.n}" class="mm">${monthName(g.k)}</th>`).join('')}<th colspan="${months.length}" rowspan="5" class="mm mtot">مجموع حضور الطفل بالشهر</th></tr>`;
+  const h2 = `<tr><th class="ml">التصنيف</th>${keep.map(([c]) => `<th class="${c.cat ? '' : 'miss'}">${esc(c.cat || '؟')}</th>`).join('')}</tr>`;
+  const h3 = `<tr><th class="ml">النوع</th>${keep.map(([c]) => `<th class="${c.nature ? '' : 'miss'}">${esc(c.nature || '؟')}</th>`).join('')}</tr>`;
+  const h4 = `<tr><th class="ml">إجمالي المنفَّذ</th>${keep.map(([c]) => `<th class="mx" ${c.groups.length > 1 ? `title="${esc(c.groups.map(([g, n]) => `مجموعة ${g}: ${n}`).join(' · '))}"` : ''}>${c.executed}${c.groups.length > 1 ? '<sup>*</sup>' : ''}</th>`).join('')}</tr>`;
+  const h5 = `<tr><th class="ml">المادة</th>${span(keep, ([c]) => c.month + '|' + (c.subject || '#' + c.activityId)).map((g) => `<th colspan="${g.n}">${esc(g.x[0].subject)}</th>`).join('')}</tr>`;
+  const h6 = `<tr>${BH.map((t, i) => `<th class="${i === 1 ? 'mn' : ''}">${t}</th>`).join('')}<th class="ml">اسم النشاط</th>${keep.map(([c]) => `<th class="ma">${esc(c.name)}</th>`).join('')}${months.map((m) => `<th>${esc(monthName(m).split(' ')[0])}</th>`).join('')}</tr>`;
+  const today = iso(new Date());
+  const body = d.rows.map((r, n) => { const b = r.b, age = ageAt(b, today);
+    return `<tr><td>${n + 1}</td><td class="mn"><button class="lnk" data-act="bMoKid" data-id="${b.id}">${esc(b.name)}</button></td><td>${age ?? ''}</td><td>${b.sex === 'M' ? 'ذكر' : 'أنثى'}</td><td>${b.disability ? 'نعم' : 'لا'}</td><td>${esc(b.disabilityType || '')}</td><td class="${b.status ? '' : 'miss'}">${esc(b.status || '—')}</td><td class="${b.previous ? '' : 'miss'}">${esc(b.previous || '—')}</td><td></td>`
+      + keep.map(([c, i]) => { const v = r.cells[i]; return `<td class="mc ${v ? (v / c.executed < 0.5 ? 'low' : 'ok') : 'z'}" data-act="bMoCell" data-id="${b.id}" data-m="${c.month}" title="${esc(c.name)} — ${monthName(c.month)}: حضر ${v} من ${c.executed}">${v || ''}</td>`; }).join('')
+      + months.map((m) => `<td class="mt">${keep.reduce((x, [c, i]) => x + (c.month === m ? r.cells[i] : 0), 0)}</td>`).join('') + '</tr>'; }).join('');
+  const noSt = d.rows.filter((r) => !r.b.status || !r.b.previous).length;
+  e.innerHTML = `<p class="small">${d.rows.length} طفل · ${keep.length} عمود نشاط في ${months.length} شهر${noCat ? ` · <b class="warnt">${noCat} عمود بلا تصنيف أو نوع — عرّفها في شاشة المشاريع</b>` : ''}${noSt ? ` · <b class="warnt">${noSt} طفل بلا «الحالة» أو «مشارك سابق» — استعمل التعديل الجماعي في قائمة المستفيدين</b>` : ''}</p>
+  <div class="tw mtw"><table class="mtab">${h1}${h2}${h3}${h4}${h5}${h6}${body}</table></div><p class="small"><sup>*</sup> النشاط نُفِّذ بأكثر من مجموعة في الشهر؛ مرّر المؤشر لترى عدد كل مجموعة.</p>`;
 }
 // ---- تقرير حضور مستفيد واحد ← تفاصيل النشاط (نافذة منبثقة بطبقتين مع رجوع) ----
 const rt = { id: '', projectId: '', from: '', to: '', view: 'child', act: '', actP: '', center: '' };
@@ -198,7 +252,7 @@ async function shrink(file) {
 }
 const read = () => {
   const g = (i) => ($(i)?.value ?? '').trim(), dis = g('#bdis') === '1';
-  return { name: g('#bn').replace(/\s+/g, ' '), sex: g('#bs'), age: g('#ba') === '' ? null : +g('#ba'), dob: g('#bd') || null, disability: dis, disabilityType: dis ? g('#bdt') : '', disabilityOther: dis && g('#bdt') === 'أخرى' ? g('#bdo') : '', phone: normPhone(g('#bp')), nationalId: digits(g('#bnid')), email: g('#bem').toLowerCase(), emergencyName: g('#ben'), emergencyPhone: normPhone(g('#bep')) };
+  return { name: g('#bn').replace(/\s+/g, ' '), sex: g('#bs'), age: g('#ba') === '' ? null : +g('#ba'), dob: g('#bd') || null, disability: dis, disabilityType: dis ? g('#bdt') : '', disabilityOther: dis && g('#bdt') === 'أخرى' ? g('#bdo') : '', phone: normPhone(g('#bp')), nationalId: digits(g('#bnid')), email: g('#bem').toLowerCase(), emergencyName: g('#ben'), emergencyPhone: normPhone(g('#bep')), status: g('#bst'), previous: g('#bprev') };
 };
 async function delBnfFull(id) {
   const db = ctx.db; db.sessions.forEach((s) => s.attendance && (s.attendance = s.attendance.filter((x) => x !== id)));
@@ -229,6 +283,19 @@ export function bnfActions({ toast, ask, save, rerender, dl }) {
       save(); enrModal(id); paintList();
     },
     bAttsClose() { $('#attmodal')?.remove(); },
+    bTab(t) { st.tab = t.dataset.t; vBnf(); },
+    async bMoX() { const p = ctx.db.projects.find((x) => x.id === mo.p); if (!p) return; const { exportBTT } = await import('../core/xlsx-export.js'); dl(await exportBTT(ctx.db, p.id), `BTT_${p.name}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); },
+    bMoCell(t) { const m = t.dataset.m; Object.assign(rt, { id: t.dataset.id, projectId: mo.p, from: m + '-01', to: lastDay(m), view: 'child' }); rateModal(); },
+    bMoKid(t) { Object.assign(rt, { id: t.dataset.id, projectId: mo.p, from: mo.from ? mo.from + '-01' : '', to: mo.to ? lastDay(mo.to) : '', view: 'child' }); rateModal(); },
+    bSel(t) { t.checked ? st.sel.add(t.dataset.id) : st.sel.delete(t.dataset.id); paintList(); },
+    bSelAll(t) { if (t.checked) st.all.forEach((id) => st.sel.add(id)); else st.all.forEach((id) => st.sel.delete(id)); paintList(); },
+    bSelNone() { st.sel.clear(); paintList(); },
+    async bBulk() {
+      const a = $('#bk-st').value, b = $('#bk-prev').value; if (!a && !b) return toast('اختر قيمة للتطبيق');
+      if (!(await ask(`تطبيق على ${st.sel.size} مستفيد؟`))) return;
+      let n = 0; for (const x of ctx.db.beneficiaries) { if (!st.sel.has(x.id)) continue; if (a) x.status = a === '-' ? '' : a; if (b) x.previous = b === '-' ? '' : b; n++; }
+      save(); st.sel.clear(); paintList(); toast(`حُدِّث ${n} مستفيد`);
+    },
     bRate(t) { Object.assign(rt, { id: t.dataset.id, projectId: '', from: '', to: '', view: 'child' }); rateModal(); },
     bRateM(t) { const d = +t.dataset.d; Object.assign(rt, monthShift(d ? rt.from : '', d)); rateModal(); },
     bRateAll() { rt.from = rt.to = ''; rateModal(); },
@@ -280,8 +347,8 @@ export function bnfActions({ toast, ask, save, rerender, dl }) {
       if (/^image\/|pdf$/.test(bl.type)) window.open(u, '_blank'); else Object.assign(document.createElement('a'), { href: u, download: a.name || 'file' }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000);
     },
     async bTpl() {
-      const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('المستفيدون', { views: [{ rightToLeft: true }] }), H = ['الاسم', 'الجنس', 'العمر', 'تاريخ الميلاد', 'الإعاقة', 'نوع الإعاقة', 'الجوال', 'الهوية', 'البريد', 'اسم الطوارئ', 'هاتف الطوارئ'];
-      ws.addRow(H); ws.addRow(['محمد أحمد علي سالم', 'ذكر', 12, '', 'لا', '', '0591234567', '123456789', 'example@gmail.com', 'أحمد سالم (الأب)', '0561234567']); ws.addRow(['سلمى خالد محمود عطية', 'أنثى', '', '2014-05-20', 'نعم', 'حركية', '0561112233', '', '', '', '']);
+      const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('المستفيدون', { views: [{ rightToLeft: true }] }), H = ['الاسم', 'الجنس', 'العمر', 'تاريخ الميلاد', 'الإعاقة', 'نوع الإعاقة', 'الحالة (نازح/مقيم)', 'مشارك سابق في النوى', 'الجوال', 'الهوية', 'البريد', 'اسم الطوارئ', 'هاتف الطوارئ'];
+      ws.addRow(H); ws.addRow(['محمد أحمد علي سالم', 'ذكر', 12, '', 'لا', '', 'نازح', 'لا', '0591234567', '123456789', 'example@gmail.com', 'أحمد سالم (الأب)', '0561234567']); ws.addRow(['سلمى خالد محمود عطية', 'أنثى', '', '2014-05-20', 'نعم', 'حركية', 'مقيم', 'نعم', '0561112233', '', '', '', '']);
       ws.columns.forEach((c) => (c.width = 22)); ws.eachRow((r, i) => r.eachCell((c) => { c.font = { name: 'Sakkal Majalla', size: 13, bold: i === 1, color: i === 1 ? { argb: 'FFFFFFFF' } : undefined }; if (i === 1) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFA21008' } }; }));
       const n = wb.addWorksheet('تعليمات'); n.addRows([['الاسم والجنس مطلوبان؛ الجنس: ذكر/أنثى.'], ['الجوال: 10 أرقام تبدأ بـ 059 أو 056. الهوية: 9 أرقام.'], ['الإعاقة: نعم/لا، ونوعها من القائمة المعرّفة في البرنامج.'], ['احذف صفّي المثال قبل الاستيراد.']]); n.getColumn(1).width = 70; n.eachRow((r) => (r.getCell(1).font = { name: 'Sakkal Majalla', size: 13 }));
       dl(await wb.xlsx.writeBuffer(), 'nawa-beneficiaries-template.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -289,20 +356,22 @@ export function bnfActions({ toast, ask, save, rerender, dl }) {
     async bImp() {
       const f = $('#bimp').files[0]; if (!f) return toast('اختر ملفًا'); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await f.arrayBuffer()); const ws = wb.worksheets[0];
       const head = ws.getRow(1).values.map((v) => String(v?.result ?? v ?? '').trim()), col = (re, not) => head.findIndex((h) => h && re.test(h) && !(not && not.test(h)));
-      const C = { n: col(/اسم|name/i, /طوارئ|emergency/i), a: col(/عمر|age/i), s: col(/جنس|sex|gender/i), dob: col(/ميلاد|dob|birth/i), dt: col(/نوع.*[إا]عاقة|disab.*type|type.*disab/i), d: col(/[إا]عاقة|disab/i, /نوع|type/i), p: col(/هاتف|جوال|phone|mobile/i, /طوارئ|emergency/i), id: col(/هوية|national|\bid\b/i), em: col(/بريد|e-?mail/i), en: col(/(طوارئ.*اسم|اسم.*طوارئ)|emergency.*name/i), ep: col(/(طوارئ.*(هاتف|جوال))|((هاتف|جوال).*طوارئ)|emergency.*(phone|mobile)/i) };
+      const C = { n: col(/اسم|name/i, /طوارئ|emergency/i), a: col(/عمر|age/i), s: col(/جنس|sex|gender/i), dob: col(/ميلاد|dob|birth/i), dt: col(/نوع.*[إا]عاقة|disab.*type|type.*disab/i), d: col(/[إا]عاقة|disab/i, /نوع|type/i), p: col(/هاتف|جوال|phone|mobile/i, /طوارئ|emergency/i), id: col(/هوية|national|\bid\b/i), em: col(/بريد|e-?mail/i), en: col(/(طوارئ.*اسم|اسم.*طوارئ)|emergency.*name/i), st: col(/الحالة|نازح|مقيم|status/i), pv: col(/سابق|previous/i), ep: col(/(طوارئ.*(هاتف|جوال))|((هاتف|جوال).*طوارئ)|emergency.*(phone|mobile)/i) };
       if (C.n < 1) return toast('لم أجد عمود الاسم'); const db = ctx.db, seen = new Set(db.beneficiaries.map((b) => b.name.trim() + '|' + b.sex));
-      const R = { n: 0, noSex: 0, dup: 0, bp: 0, bi: 0, be: 0, short: 0, bt: 0 }, cell = (r, c) => { if (c < 1) return ''; const v = r.getCell(c).value; return v instanceof Date ? iso(v) : String(v?.result ?? v?.text ?? v ?? '').trim(); };
+      const R = { n: 0, upd: 0, noSex: 0, dup: 0, bp: 0, bi: 0, be: 0, short: 0, bt: 0 }, cell = (r, c) => { if (c < 1) return ''; const v = r.getCell(c).value; return v instanceof Date ? iso(v) : String(v?.result ?? v?.text ?? v ?? '').trim(); };
       ws.eachRow((r, i) => {
         if (i === 1) return; const name = cell(r, C.n).replace(/\s+/g, ' '); if (!name) return; const sx = cell(r, C.s);
-        const sex = /^(ذكر|m|male)$/i.test(sx) ? 'M' : /^(أنثى|انثى|f|female)$/i.test(sx) ? 'F' : null; if (!sex) { R.noSex++; return; } if (seen.has(name + '|' + sex)) { R.dup++; return; }
-        const b = { id: uid('b'), name, sex, age: null, dob: null, disability: /^(نعم|yes|1|true)$/i.test(cell(r, C.d)) || !!cell(r, C.dt), disabilityType: '' };
+        const sex = /^(ذكر|m|male)$/i.test(sx) ? 'M' : /^(أنثى|انثى|f|female)$/i.test(sx) ? 'F' : null; if (!sex) { R.noSex++; return; }
+        const stv = cell(r, C.st).replace(/\s+/g, ''), st = /^نازح/.test(stv) ? 'نازح' : /^مقيم/.test(stv) ? 'مقيم' : '', pvv = cell(r, C.pv), pv = /^(نعم|yes|1|true)$/i.test(pvv) ? 'نعم' : /^(لا|no|0|false)$/i.test(pvv) ? 'لا' : '';
+        if (seen.has(name + '|' + sex)) { const o = db.beneficiaries.find((x) => x.name.trim() === name && x.sex === sex); let ch = false; if (o && st && o.status !== st) { o.status = st; ch = true; } if (o && pv && o.previous !== pv) { o.previous = pv; ch = true; } ch ? R.upd++ : R.dup++; return; }
+        const b = { id: uid('b'), name, sex, age: null, dob: null, disability: /^(نعم|yes|1|true)$/i.test(cell(r, C.d)) || !!cell(r, C.dt), disabilityType: '', ...(st ? { status: st } : {}), ...(pv ? { previous: pv } : {}) };
         const dob = cell(r, C.dob); if (/^\d{4}-\d{2}-\d{2}$/.test(toLatin(dob))) b.dob = toLatin(dob); else { const a = parseInt(toLatin(cell(r, C.a)), 10); b.age = Number.isFinite(a) ? a : null; }
         const dt = cell(r, C.dt); if (b.disability) { if (DTYPES.includes(dt)) b.disabilityType = dt; else if (dt) { b.disabilityType = 'أخرى'; b.disabilityOther = dt; R.bt++; } }
         const ph = normPhone(cell(r, C.p)); if (ph) { if (phoneOkStrict(ph)) b.phone = ph; else R.bp++; } const ep = normPhone(cell(r, C.ep)); if (ep) { if (phoneOkStrict(ep)) b.emergencyPhone = ep; else R.bp++; }
         const id = digits(cell(r, C.id)); if (id) { if (/^\d{9}$/.test(id)) b.nationalId = id; else R.bi++; } const em = cell(r, C.em).toLowerCase(); if (em) { if (emailOk(em)) b.email = em; else R.be++; } const en = cell(r, C.en); if (en) b.emergencyName = en;
         if (words(name) < nameNeed()) R.short++; db.beneficiaries.push(b); seen.add(name + '|' + sex); R.n++;
       });
-      save(); vBnf(); const m = `استُورد ${R.n}` + [R.noSex && `تخطّي ${R.noSex} بلا جنس واضح`, R.dup && `تخطّي ${R.dup} مكررًا`, R.bp && `${R.bp} هاتفًا غير صالح أُهمل`, R.bi && `${R.bi} هوية غير صالحة أُهملت`, R.be && `${R.be} بريدًا غير صالح أُهمل`, R.short && `${R.short} اسمًا منقوصًا (مستورد)`, R.bt && `${R.bt} نوع إعاقة خارج القائمة`].filter(Boolean).map((x) => ' — ' + x).join('');
+      save(); vBnf(); const m = `استُورد ${R.n}` + [R.upd && `حُدِّثت الحالة/المشاركة السابقة لـ ${R.upd} موجودين`, R.noSex && `تخطّي ${R.noSex} بلا جنس واضح`, R.dup && `تخطّي ${R.dup} مكررًا`, R.bp && `${R.bp} هاتفًا غير صالح أُهمل`, R.bi && `${R.bi} هوية غير صالحة أُهملت`, R.be && `${R.be} بريدًا غير صالح أُهمل`, R.short && `${R.short} اسمًا منقوصًا (مستورد)`, R.bt && `${R.bt} نوع إعاقة خارج القائمة`].filter(Boolean).map((x) => ' — ' + x).join('');
       const e = $('#bimsg'); if (e) e.textContent = m; toast(m);
     },
   };

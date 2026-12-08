@@ -48,6 +48,7 @@ import { validateEntry, reconcile } from '../core/validate.js';
 import { filterSessions, summarize, emptyF, isActiveF } from '../core/sessquery.js';
 import { exportPTT } from '../core/ptt-export.js';
 import { exportSTT, exportBTT, exportSummary } from '../core/xlsx-export.js';
+import { catsOf } from '../core/btt.js';
 import ExcelJS from 'exceljs';
 import logoUrl from './logo.png?inline';
 import pttTemplate from '../assets/ptt.xlsx?inline';
@@ -230,8 +231,13 @@ function vProjects() {
     <td><select data-bind="interventions|${k}|group">${sel(Object.entries(GROUPS), i.group)}</select></td>
     <td><button class="x" data-act="delIv" data-i="${k}">حذف</button></td></tr>`).join('')}</table>
   <button class="sec" data-act="addIv" ${p.interventions.length >= 5 ? 'disabled' : ''}>+ بند</button></div>
-  <div class="card"><h2>الأنشطة</h2><div class="tw"><table><tr><th>النشاط</th><th>English</th><th>النوع</th><th>البند</th><th>الفئة</th><th>عمر من</th><th>إلى</th><th>جلسات/وحدات مخططة</th><th>أشهر الخطة (من–إلى)</th><th>تشغيلي</th><th></th></tr>${p.activities.map((a, k) => `<tr>
-    <td><input data-bind="activities|${k}|name" value="${esc(a.name)}"></td><td><input data-bind="activities|${k}|en" dir="ltr" value="${esc(a.en || '')}" placeholder="English" style="width:170px"></td><td><input data-bind="activities|${k}|type" value="${esc(a.type)}" style="width:100px"></td>
+  <div class="card"><h2>الأنشطة</h2>
+  <div class="row"><label>تصنيفات الأنشطة في هذا المشروع (مفصولة بفاصلة)<input id="pcats" value="${esc(catsOf(p).join('، '))}" style="width:340px"></label><span class="small">تظهر كصف «التصنيف» في أداة BTT الشهرية. «المادة» تجمع المستويات تحت عنوان واحد (مثلًا: لغة عربية ← مستوى أول/ثاني/ثالث).</span></div>
+  <datalist id="subjl">${[...new Set(p.activities.map((a) => a.subject).filter(Boolean))].map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
+  <div class="tw"><table><tr><th>النشاط</th><th>English</th><th>التصنيف</th><th>الطبيعة</th><th>المادة</th><th>النوع (STT)</th><th>البند</th><th>الفئة</th><th>عمر من</th><th>إلى</th><th>جلسات/وحدات مخططة</th><th>أشهر الخطة (من–إلى)</th><th>تشغيلي</th><th></th></tr>${p.activities.map((a, k) => `<tr>
+    <td><input data-bind="activities|${k}|name" value="${esc(a.name)}"></td><td><input data-bind="activities|${k}|en" dir="ltr" value="${esc(a.en || '')}" placeholder="English" style="width:170px"></td><td><select data-bind="activities|${k}|cat"><option value="">—</option>${sel(catsOf(p).map((x) => [x, x]), a.cat)}${a.cat && !catsOf(p).includes(a.cat) ? `<option selected>${esc(a.cat)}</option>` : ''}</select></td>
+    <td><select data-bind="activities|${k}|nature"><option value="">—</option>${sel([['نشاط', 'نشاط'], ['دورة', 'دورة']], a.nature)}</select></td>
+    <td><input data-bind="activities|${k}|subject" list="subjl" value="${esc(a.subject || '')}" placeholder="اختياري" style="width:110px"></td><td><input data-bind="activities|${k}|type" value="${esc(a.type)}" style="width:100px"></td>
     <td><select data-bind="activities|${k}|interventionId">${sel(iv, a.interventionId)}</select></td>
     <td><select data-bind="activities|${k}|group">${sel(Object.entries(GROUPS), a.group)}</select></td>
     <td><input type="number" style="width:60px" data-bind="activities|${k}|ageMin" value="${a.ageMin ?? ''}"></td><td><input type="number" style="width:60px" data-bind="activities|${k}|ageMax" value="${a.ageMax ?? ''}"></td>
@@ -256,6 +262,7 @@ function vProjects() {
     <td><button class="x" data-act="delOutc" data-i="${k}">حذف</button></td></tr>`).join('')}</table><button class="sec" data-act="addOutc">+ مؤشر نتائج</button></div>`;
 }
 const planMonths = (a, k) => { const m = a.planMonths || [0, 11]; const o = (v) => Array.from({ length: 12 }, (_, i) => `<option value="${i}" ${i === v ? 'selected' : ''}>${i + 1}</option>`).join(''); return `<select class="pm" data-i="${k}" data-w="0">${o(m[0])}</select> – <select class="pm" data-i="${k}" data-w="1">${o(m[1])}</select>`; };
+document.addEventListener('change', (e) => { if (e.target.id !== 'pcats') return; const p = project(); if (!p) return; p.categories = e.target.value.split(/[,،\n]/).map((x) => x.trim()).filter(Boolean); save(); rerender(); toast('حُفظت التصنيفات'); });
 document.addEventListener('change', (e) => { if (e.target.classList?.contains('pm')) { const a = project().activities[+e.target.dataset.i]; a.planMonths = a.planMonths || [0, 11]; a.planMonths[+e.target.dataset.w] = +e.target.value; save(); } });
 
 document.addEventListener('change', (e) => { if (e.target.id !== 'plink') return; const p = project(); if (!p) return; const v = e.target.value; if (!v) { delete p.portalId; save(); rerender(); return; } const x = (portalProjects || []).find((y) => String(y.portalId) === v); if (!x) return; Object.assign(p, { portalId: x.portalId, name: x.name || p.name, nameEn: x.nameEn || p.nameEn, donor: x.donor || p.donor, ...(x.start ? { start: x.start } : {}), ...(x.end ? { end: x.end } : {}) }); save(); rerender(); toast('رُبط المشروع بالبوابة — تصل التكليفات بعد المزامنة التالية'); });

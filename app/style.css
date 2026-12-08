@@ -437,3 +437,21 @@ button.mini{min-height:28px;padding:2px 10px}
 .rate-t tr.tot td{font-weight:700;border-top:2px solid var(--gold)}
 .rbar{display:inline-block;width:70px;height:8px;border-radius:4px;background:rgba(127,127,127,.25);vertical-align:middle;overflow:hidden}
 .rbar i{display:block;height:100%;background:#2e7d32}.rbar.low i{background:#c62828}
+.bulkbar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;padding:10px 12px;margin:6px 0;border:1px solid var(--gold);border-radius:10px;background:rgba(230,169,1,.1);position:sticky;top:0;z-index:5}
+.bulkbar label{margin:0}.bulkbar b{align-self:center}
+th.ck,td.ck{width:28px;text-align:center}tr.selr td{background:rgba(230,169,1,.12)}
+/* BTT الشهري */
+.vtabs{display:flex;gap:6px;margin:0 0 10px}.vtabs button{min-height:36px}
+.mtw{max-height:72vh;overflow:auto}
+.mtab{border-collapse:separate;border-spacing:0;font-size:.92em}
+.mtab th,.mtab td{padding:4px 6px;text-align:center;white-space:nowrap;border-bottom:1px solid rgba(127,127,127,.2);border-inline-start:1px solid rgba(127,127,127,.12)}
+.mtab tr:nth-child(-n+6) th{position:sticky;background:var(--card);z-index:2}
+.mtab tr:nth-child(1) th{top:0}.mtab tr:nth-child(2) th{top:28px}.mtab tr:nth-child(3) th{top:56px}.mtab tr:nth-child(4) th{top:84px}.mtab tr:nth-child(5) th{top:112px}.mtab tr:nth-child(6) th{top:140px}
+.mtab tr th.mm,.mtab tr th.mb{background:#A21008;color:#fff}
+.mtab th.ml{color:var(--accent);font-weight:700;text-align:start}.mtab th.mx{font-weight:800}
+.mtab th.ma{white-space:normal;min-width:70px;max-width:110px;vertical-align:bottom}
+.mtab .mn{position:sticky;inset-inline-start:0;background:var(--card);z-index:1;text-align:start;min-width:150px}.mtab tr:nth-child(6) th.mn{z-index:3}
+.mtab td.mc{cursor:pointer;font-weight:700}.mtab td.mc:hover{outline:2px solid var(--gold);outline-offset:-2px}
+.mtab td.mc.ok{color:#2e7d32}.mtab td.mc.low{color:#c62828;background:rgba(198,40,40,.07)}.mtab td.mt{font-weight:800;background:rgba(230,169,1,.1)}
+.mtab .miss{color:#b26a00;background:rgba(230,169,1,.12)}.warnt{color:#b26a00}
+.mtab th.mtot{white-space:normal;min-width:90px}

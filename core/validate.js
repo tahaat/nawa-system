@@ -10,10 +10,13 @@ export function validateEntry(db) {
     if (!p.start || !p.end) out.push(issue('error', 'P01', `المشروع «${p.name}» بلا تاريخ بداية/نهاية`, p.id));
     for (const a of p.activities) {
       if (!p.interventions?.some((i) => i.id === a.interventionId)) out.push(issue('error', 'P02', `النشاط «${a.name}» غير مرتبط ببند في تفصيل المستفيدين`, a.id));
+      if (!a.ops && (!a.cat || !a.nature) && db.sessions.some((s) => s.activityId === a.id)) out.push(issue('info', 'P04', `النشاط «${a.name}» بلا ${!a.cat ? 'تصنيف' : ''}${!a.cat && !a.nature ? ' و' : ''}${!a.nature ? 'نوع (نشاط/دورة)' : ''} — يظهر «؟» في BTT الشهري`, a.id));
     }
     for (const o of p.outputIndicators || []) if (!o.activityIds?.length) out.push(issue('warn', 'P03', `مؤشر المخرجات «${o.name}» غير مرتبط بأي نشاط`, o.id));
   }
+  const rolled = new Set(); for (const s of db.sessions) if (s.mode === 'roll') for (const id of s.attendance || []) rolled.add(id);
   for (const b of db.beneficiaries) {
+    if (rolled.has(b.id) && (!b.status || !b.previous)) out.push(issue('info', 'B09', `ينقصه ${!b.status ? '«الحالة (نازح/مقيم)»' : ''}${!b.status && !b.previous ? ' و' : ''}${!b.previous ? '«مشارك سابق»' : ''}: ${b.name}`, b.id));
     if (!b.name || b.name.trim().split(/\s+/).length < 2) out.push(issue('info', 'B02', `اسم مختصر: ${b.name}`, b.id));
     if (b.sex !== 'M' && b.sex !== 'F') out.push(issue('error', 'B04', `جنس غير محدد: ${b.name}`, b.id));
     if (!b.dob && b.age == null) out.push(issue('error', 'B01', `لا عمر/تاريخ ميلاد: ${b.name}`, b.id));
