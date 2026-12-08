@@ -40,7 +40,7 @@ export function bttMonthly(db, projectId, { center = '', from = '', to = '' } = 
   const myGrp = new Map(); // id → Map(activityId → Set(grp))
   for (const s of ss) if (s.mode === 'roll' && s.grp) for (const id of s.attendance || []) { const m = myGrp.get(id) || myGrp.set(id, new Map()).get(id); (m.get(s.activityId) || m.set(s.activityId, new Set()).get(s.activityId)).add(s.grp); }
   const noGrp = new Map(); for (const s of ss) if (!s.grp) { const k = s.date.slice(0, 7) + '|' + s.activityId; noGrp.set(k, (noGrp.get(k) || 0) + u(s)); }
-  const den = (id) => cols.map((c) => { if (c.groups.size < 2 && !(c.groups.size === 1 && noGrp.get(c.key))) return c.executed; const g = myGrp.get(id)?.get(c.activityId);
+  const den = (id) => cols.map((c) => { if (!c.groups.length) return c.executed; const g = myGrp.get(id)?.get(c.activityId);
     if (!g) return c.executed; let n = noGrp.get(c.key) || 0; for (const [k, v] of c.groups) if (g.has(k)) n += v; return n || c.executed; });
   const byId = new Map(db.beneficiaries.map((b) => [b.id, b]));
   const rows = [...per].filter(([id]) => byId.has(id)).map(([id, cells]) => ({ b: byId.get(id), cells, den: den(id), months: months.map((m) => cols.reduce((x, c, i) => x + (c.month === m ? cells[i] : 0), 0)) }))
