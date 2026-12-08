@@ -186,7 +186,7 @@ export default {
     }
     // ضغط Cloudflare (zstd/br) يُسقط الوسم القوي، فنرسله ضعيفًا (W/) ونجيب «لم يتغير» بأنفسنا
     if (env.PREBUILT_META && (url.pathname === '/' || url.pathname === '/index.html')) {
-      const tag = res.headers.get('etag');
+      const tag = env.BUILD_ID ? `"${env.BUILD_ID}"` : res.headers.get('etag'); // رقم النشر: يتغير الملف بتغيره فقط
       if (tag && (res.status === 200 || res.status === 304)) {
         const weak = tag.startsWith('W/') ? tag : `W/${tag}`, inm = (req.headers.get('if-none-match') || '').split(',').map((x) => x.trim().replace(/^W\//, ''));
         const h = new Headers(res.headers); h.set('etag', weak); h.set('cache-control', 'no-cache');

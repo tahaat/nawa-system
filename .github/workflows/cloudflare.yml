@@ -21,4 +21,4 @@ jobs:
       - if: env.CLOUDFLARE_API_TOKEN != ''
         run: npm ci && NAWA_SERVER=1 npm run build
       - if: env.CLOUDFLARE_API_TOKEN != ''
-        run: npx wrangler@4 deploy
+        run: npx wrangler@4 deploy --var BUILD_ID:${{ github.sha }}
